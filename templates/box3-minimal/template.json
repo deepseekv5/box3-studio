@@ -1,0 +1,5 @@
+{
+  "title": "极简 TypeScript + Vite",
+  "desc": "不依赖 React 的轻量骨架，只有 main.ts 与 vite 配置，启动和构建都更快",
+  "tags": ["vite", "typescript", "轻量"]
+}

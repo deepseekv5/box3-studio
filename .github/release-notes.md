@@ -1,10 +1,35 @@
-## Box3 Studio 1.6.0 · macOS + Windows
+## Box3 Studio 1.7.0 · 专业工作台
 
-- **免装 Node.js / npm**：Windows 与 macOS 客户端内置 Node（Electron `ELECTRON_RUN_AS_NODE`）+ 内嵌 npm（`vendor/npm`）+ 内嵌 BoxPlay CLI，配合 `node` 垫片让 `npm run build` / Vite 脚本直接跑通，下载解压即用
-- **GitHub Actions 自动构建**：打 `v*` tag 自动构建 macOS / Windows 双端安装包并上传 Release；推 `main` 自动部署官网 GitHub Pages
-- **发布直达 BoxPlay（dao3.fun）**：地图工程自动打成静态运行包（内核 / 体素 / 模型 / 音乐 / 界面 / 天气），Box3 / Vite 工程自动 `npm run build` 后经内嵌 BoxPlay CLI 上传，浏览器确认后得作品页与试玩链接
-- **性能**：静态资源 gzip + ETag/304 + 内存缓存（首屏体积约 1/4）；内核 / 运行页同源加速
-- **检查更新**：设置页接入 GitHub Release，发现新版本直接打开下载页
-- **运行态 UI**：1920×1080 设计稿等比缩放、`ratio + offset` 锚点 / `autoResize` / `imageDisplayMode` 完整解析、装饰 UI 穿透不挡点击
+下载后解压即用：**macOS** 解压得到 `Box3 Studio.app`；**Windows** 解压后运行 `Box3 Studio/Box3 Studio.exe`。两端都内嵌 Node / npm / BoxPlay CLI，**不需要安装任何环境**。
 
-官网：https://deepseekv5.github.io/box3-studio/
+### 1.7.0 新增（100+ 项功能 / UI / 性能）
+
+**命令面板与搜索**
+- ⌘K / Ctrl+K 命令面板：40+ 动作，模糊匹配，键盘操作，`>` 只搜命令
+- 全局搜索：项目名 / 文件名 / 代码行级命中，一键打开项目并跳到脚本
+- ⌘/ 快捷键总表、Alt+1…9 打开最近项目、首次使用引导卡
+
+**外观与界面**
+- 5 套主题（石墨靛蓝 / 曜石琥珀金 / 深海青蓝 / 墨林翡翠 / 高对比黑金），⌘⇧T 循环
+- 界面密度（紧凑 / 舒适）、界面缩放 85%–125%（⌘+ / ⌘- / ⌘0）、减少动效
+- 状态栏：版本号、服务在线心跳、时钟、新版本提示；焦点可见性；全局错误提示去重
+
+**项目工具**
+- 项目统计（文件 / 体积 / 脚本行数 / 模型 / 音频 / 图片 / 体素 / 类型占用条形图）
+- 一键 zip 备份（保留最近 12 份，可列出 / 删除）、复制项目、重命名、在文件夹中显示
+- 新建项目双模板：React + TypeScript（默认）与 极简 TypeScript + Vite
+
+**运行页**
+- F3 性能监视（FPS / 帧耗时 / 堆内存 / tick / 坐标 / 模型 / 脚本 / 画质 / 加载用时）
+- F2 沉浸模式（隐藏 HUD）、加载耗时统计、复制错误信息、pagehide 安全停机
+
+**服务端与性能**
+- `/api/system-info`、`/api/events`、`/api/jobs`、`/api/search`、`/api/templates`、`/api/backups`、项目 stats / reveal / rename / duplicate / backup / grep
+- 大 JSON gzip（config / 项目数据 / kernel-world）+ kernel-world 整包缓存
+- 修复 `readRawBody` 重复写入请求体
+
+**工程**
+- `scripts/verify.mjs` 发布自检接入 CI 与 Release、CHANGELOG、Issue 模板、.editorconfig、官网 1.7.0 与 docs 同步
+
+### 官网
+https://deepseekv5.github.io/box3-studio/

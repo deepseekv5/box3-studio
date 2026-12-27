@@ -1,6 +1,10 @@
 # Box3 Studio
 
-> **v1.6.0**：**免装 Node.js / npm**——Electron 内置 Node + 内嵌 npm（`vendor/npm`）+ 内嵌 BoxPlay CLI，Windows / macOS 下载解压即用；GitHub Actions 自动构建双端安装包（打 `v*` tag）与部署官网 Pages；静态资源 gzip + ETag 加速；设置页「检查更新」接入 GitHub Release。发布直达 BoxPlay（dao3.fun）、运行态 UI 1920×1080 等比缩放自 1.5.0 起提供。
+[![ci](https://github.com/deepseekv5/box3-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/deepseekv5/box3-studio/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/deepseekv5/box3-studio?label=release)](https://github.com/deepseekv5/box3-studio/releases)
+[![pages](https://img.shields.io/badge/site-deepseekv5.github.io%2Fbox3--studio-8b95ff)](https://deepseekv5.github.io/box3-studio/)
+
+> **v1.7.0 · 专业工作台（100+ 项功能 / UI / 性能）**：⌘K 命令面板与全局代码搜索、5 套主题、界面密度 / 缩放 / 动效、项目统计与一键 zip 备份、复制 / 重命名项目、双项目模板、运行页 F3 性能监视 / F2 沉浸模式、状态栏心跳与更新提示、大接口 gzip 与 kernel-world 整包缓存、`scripts/verify.mjs` 发布自检接入 CI —— 详见 [CHANGELOG.md](CHANGELOG.md)
 
 一个把 BoxPlay / Box3 工作流搬进桌面的 macOS 客户端（`Box3 Studio.app`）：
 不用再敲终端，界面里直接 **建 Box3 项目 → 用全部官方方块搭场景 → 写代码 → 做 Vox 体素模型 → 构建 / 本地预览 / 上传**。

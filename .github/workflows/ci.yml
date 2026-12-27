@@ -22,3 +22,5 @@ jobs:
           for f in public/js/*.js public/kernel/js/*.js scripts/*.mjs; do node --check "$f"; done
           node -e "new (require('vm').Script)(require('fs').readFileSync('win/main.js','utf8')); console.log('win/main.js ok')"
           node -e "JSON.parse(require('fs').readFileSync('package.json','utf8')); console.log('package.json ok')"
+      - name: 发布前自检（版本 / 语法 / 模板 / 官网链接 / 图标）
+        run: node scripts/verify.mjs

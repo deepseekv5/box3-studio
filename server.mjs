@@ -12,14 +12,17 @@ import { spawn, execFile, spawnSync } from 'node:child_process';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
-const TEMPLATE = path.join(ROOT, 'templates', 'box3-starter');
+const TEMPLATE_DIR = path.join(ROOT, 'templates');
+const TEMPLATE = path.join(TEMPLATE_DIR, 'box3-starter');
 const HOME = os.homedir();
 const PORT = Number(process.env.BOX3_STUDIO_PORT || 43610);
 const CONFIG_DIR = path.join(HOME, '.box3-studio');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 const PUBLISH_DIR = path.join(CONFIG_DIR, 'publishes');
 const PUBLISH_FILE = path.join(CONFIG_DIR, 'publishes.json');
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
+const REPO_URL = 'https://github.com/deepseekv5/box3-studio';
+const SITE_URL = 'https://deepseekv5.github.io/box3-studio/';
 const DEFAULT_WORKSPACE = process.env.BOX3_STUDIO_WORKSPACE || path.join(HOME, 'Documents', 'Box3Projects');
 const IS_WIN = process.platform === 'win32';
 const BUNDLED_BOXPLAY = path.join(ROOT, 'vendor', 'boxplay', 'boxplay.cjs');
@@ -45,6 +48,27 @@ function ok(res, data) {
 function fail(res, status, message) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify({ ok: false, error: String(message || 'error') }));
+}
+/** 大 JSON 响应：>48KB 且客户端支持 gzip 时压缩输出（config / kernel-world / 项目数据） */
+function okGz(req, res, data) {
+  const body = JSON.stringify(data ?? { ok: true });
+  const ae = String((req && req.headers && req.headers['accept-encoding']) || '');
+  if (body.length > 48 * 1024 && /\bgzip\b/.test(ae)) {
+    const buf = zlib.gzipSync(body, { level: 5 });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-encoding': 'gzip', vary: 'Accept-Encoding', 'content-length': buf.length });
+    res.end(buf);
+  } else {
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body) });
+    res.end(body);
+  }
+}
+/* 服务事件环（最近 200 条）：活动面板 / 诊断 */
+const serverEvents = [];
+function pushEvent(kind, text, extra) {
+  try {
+    serverEvents.unshift({ at: Date.now(), kind: String(kind || 'info'), text: String(text || '').slice(0, 300), ...(extra && typeof extra === 'object' ? extra : {}) });
+    if (serverEvents.length > 200) serverEvents.length = 200;
+  } catch { /* ignore */ }
 }
 function mimeOf(file) {
   const ext = path.extname(file).toLowerCase();
@@ -649,6 +673,33 @@ function buildKernelWorld(project) {
   return { ...(payload || { shape: mapMeta.shape || [64, 64, 64], indices: [], data: [], rot: null }), meta: _synthKernelMeta(project, mapMeta), kernelSource: 'project-files' };
 }
 
+/* 整包输出缓存：按体素 / meta / 内核源文件 mtime 命中，避免每次进玩法都重解 20MB 世界 */
+const _kwOutCache = new Map(); // projectId -> { key, data }
+function _kernelWorldKey(project) {
+  const st = (full) => { try { const x = fs.statSync(full); return x.mtimeMs + ':' + x.size; } catch { return '-'; } };
+  const mapMeta = readJsonRel(project.path, 'map/meta.json', {}) || {};
+  let wf = '';
+  try { wf = findKernelWorldFile(project, mapMeta) || ''; } catch { wf = ''; }
+  return [
+    st(path.join(project.path, 'map', 'voxel-sparse.gz')),
+    st(path.join(project.path, 'map', 'meta.json')),
+    st(path.join(project.path, 'map', 'entities.json')),
+    st(path.join(project.path, 'config', 'uiTree.json')),
+    st(path.join(project.path, 'config', 'player.json')),
+    st(path.join(project.path, 'config', 'ambientSound.json')),
+    wf ? st(wf) : '-',
+  ].join('|');
+}
+function buildKernelWorldCached(project) {
+  const key = _kernelWorldKey(project);
+  const hit = _kwOutCache.get(project.id);
+  if (hit && hit.key === key) return hit.data;
+  const data = buildKernelWorld(project);
+  _kwOutCache.set(project.id, { key, data });
+  if (_kwOutCache.size > 6) _kwOutCache.delete(_kwOutCache.keys().next().value);
+  return data;
+}
+
 function readRawBody(req, limit = 128 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -656,7 +707,6 @@ function readRawBody(req, limit = 128 * 1024 * 1024) {
     req.on('data', (c) => {
       size += c.length;
       if (size > limit) { reject(new Error('请求体过大')); req.destroy(); return; }
-      chunks.push(c);
       chunks.push(c);
     });
     req.on('end', () => resolve(Buffer.concat(chunks)));
@@ -761,6 +811,7 @@ function startJob(projectId, action, steps) {
     stepIndex: 0, proc: null, stopped: false,
   };
   jobs.set(id, job);
+  pushEvent('job', `任务开始：${action}`, { projectId, jobId: id });
   if (jobs.size > 60) {
     for (const [k, j] of jobs) { if (j.status !== 'running' && jobs.size > 40) jobs.delete(k); }
   }
@@ -1354,7 +1405,9 @@ function makeStarterScene(title) {
   };
 }
 
-function writeTemplateProject(dir, { name, title, pkgName }) {
+function writeTemplateProject(dir, { name, title, pkgName }, tplId = 'box3-starter') {
+  const tplDir = path.join(TEMPLATE_DIR, /^[a-z0-9-]+$/.test(String(tplId || '')) ? tplId : 'box3-starter');
+  const srcRoot = fs.existsSync(tplDir) ? tplDir : TEMPLATE;
   fs.mkdirSync(dir, { recursive: true });
   const copy = (src, dest) => {
     for (const e of fs.readdirSync(src, { withFileTypes: true })) {
@@ -1369,7 +1422,7 @@ function writeTemplateProject(dir, { name, title, pkgName }) {
       }
     }
   };
-  copy(TEMPLATE, dir);
+  copy(srcRoot, dir);
   // 主场景
   const scene = makeStarterScene(title);
   fs.mkdirSync(path.join(dir, 'src', 'scenes'), { recursive: true });
@@ -1461,7 +1514,25 @@ const server = http.createServer(async (req, res) => {
     }
 
     /* ------------------------------ API ------------------------------ */
-    if (req.method === 'GET' && p === '/api/health') return ok(res, { ok: true, pid: process.pid, version: APP_VERSION });
+    if (req.method === 'GET' && p === '/api/health') {
+      return ok(res, { ok: true, pid: process.pid, version: APP_VERSION, uptime: Math.floor(process.uptime()), rssMB: Math.round(process.memoryUsage().rss / 1048576), ts: Date.now() });
+    }
+    if (req.method === 'GET' && p === '/api/jobs') {
+      const list = [...jobs.values()].slice(-30).reverse().map((j) => ({ id: j.id, projectId: j.projectId, action: j.action, status: j.status, code: j.code, startedAt: j.startedAt, endedAt: j.endedAt }));
+      return ok(res, { jobs: list });
+    }
+    if (req.method === 'GET' && p === '/api/events') return ok(res, { events: serverEvents });
+    if (req.method === 'GET' && p === '/api/system-info') return ok(res, systemInfoPayload());
+    if (req.method === 'GET' && p === '/api/templates') return ok(res, { templates: listTemplates(), default: 'box3-starter' });
+    if (req.method === 'GET' && p === '/api/backups') return ok(res, listBackups());
+    if (req.method === 'GET' && p === '/api/search') return ok(res, globalSearch(String(url.searchParams.get('q') || ''), url.searchParams.get('project') || ''));
+    if (req.method === 'DELETE' && p.startsWith('/api/backups/')) {
+      const name = path.basename(decodeURIComponent(p.slice('/api/backups/'.length)));
+      const f = path.join(CONFIG_DIR, 'backups', name);
+      if (!name.endsWith('.zip') || !fs.existsSync(f)) return fail(res, 404, '备份不存在');
+      try { fs.rmSync(f, { force: true }); } catch (e) { return fail(res, 500, e.message); }
+      return ok(res, { ok: true });
+    }
 
     if (req.method === 'GET' && p === '/api/profile') return ok(res, { profile: getProfile() });
     if (req.method === 'POST' && p === '/api/profile') {
@@ -1547,7 +1618,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/config') {
       const cfg = loadConfig();
       const bp = findBoxplay();
-      return ok(res, {
+      return okGz(req, res, {
         workspace: cfg.workspace,
         projects: cfg.projects.map(projectSummary).sort((a, b) => (b.lastOpenedAt || 0) - (a.lastOpenedAt || 0)),
         boxplay: {
@@ -1563,6 +1634,8 @@ const server = http.createServer(async (req, res) => {
         home: HOME,
         platform: process.platform,
         version: APP_VERSION,
+        repo: REPO_URL,
+        site: SITE_URL,
         profile: getProfile(),
       });
     }
@@ -1617,8 +1690,9 @@ const server = http.createServer(async (req, res) => {
       let n = 2;
       while (fs.existsSync(dir)) { dir = path.join(parent, `${dirName}-${n++}`); }
       const pkgName = slugifyPkg(b.slug || b.name, 'box3-game-' + Date.now().toString(36));
+      const tplId = listTemplates().some((x) => x.id === b.template) ? b.template : 'box3-starter';
       try {
-        writeTemplateProject(dir, { name: path.basename(dir), title, pkgName });
+        writeTemplateProject(dir, { name: path.basename(dir), title, pkgName }, tplId);
       } catch (e) { return fail(res, 500, '写入模板失败: ' + e.message); }
       const item = registerProject(dir);
       const bp = boxplayArgs(['sdk', 'box3']);
@@ -1626,6 +1700,7 @@ const server = http.createServer(async (req, res) => {
         { label: '安装 @boxplay/box3 与 @boxplay/sdk（boxplay sdk box3）', cmd: bp.cmd, args: bp.args, cwd: dir },
         npmStep('安装其余依赖（内嵌 npm install）', ['install', '--no-audit', '--no-fund'], dir),
       ]);
+      pushEvent('project', `新建项目「${title}」（模板 ${tplId}）`, { projectId: item.id });
       return ok(res, { project: projectSummary(item), jobId: job.id });
     }
 
@@ -1636,7 +1711,7 @@ const server = http.createServer(async (req, res) => {
 
       if (req.method === 'GET' && sub === '') {
         const scenes = scanScenes(project.path);
-        return ok(res, {
+        return okGz(req, res, {
           project: projectSummary(project),
           tree: listTree(project.path, project.path),
           scenes, voxa: scanVoxa(project.path),
@@ -1644,6 +1719,71 @@ const server = http.createServer(async (req, res) => {
           hasScenesDir: fs.existsSync(path.join(project.path, 'src', 'scenes')),
           git: fs.existsSync(path.join(project.path, '.git')),
         });
+      }
+      if (req.method === 'GET' && sub === '/stats') {
+        try { return ok(res, { stats: projectStats(project) }); } catch (e) { return fail(res, 500, e.message || String(e)); }
+      }
+      if (req.method === 'POST' && sub === '/reveal') {
+        revealPath(project.path);
+        return ok(res, { ok: true });
+      }
+      if (req.method === 'GET' && sub === '/grep') {
+        return ok(res, globalSearch(String(url.searchParams.get('q') || ''), project.id, 60));
+      }
+      if (req.method === 'POST' && sub === '/rename') {
+        const b = await readBody(req);
+        const title = String(b.title || '').trim().replace(/[\r\n\t]/g, ' ').slice(0, 48);
+        if (!title) return fail(res, 400, '名称不能为空');
+        try {
+          const sum0 = projectSummary(project);
+          if (sum0.kind === 'map') {
+            const mf = path.join(project.path, 'map', 'meta.json');
+            if (fs.existsSync(mf)) {
+              const mm = JSON.parse(fs.readFileSync(mf, 'utf8'));
+              mm.displayName = title; mm.name = title;
+              fs.writeFileSync(mf, JSON.stringify(mm, null, 2));
+            }
+          }
+          const bf = path.join(project.path, 'boxplay.json');
+          if (fs.existsSync(bf)) {
+            const bj = JSON.parse(fs.readFileSync(bf, 'utf8'));
+            bj.metadata = Object.assign({}, bj.metadata || {}, { title });
+            fs.writeFileSync(bf, JSON.stringify(bj, null, 2) + '\n');
+          }
+          const cfg = loadConfig();
+          const item = cfg.projects.find((x) => path.resolve(x.path) === path.resolve(project.path));
+          if (item) { item.name = title; saveConfig(cfg); }
+        } catch (e) { return fail(res, 500, '改名失败：' + (e.message || e)); }
+        pushEvent('project', `重命名项目为「${title}」`, { projectId: project.id });
+        return ok(res, { project: projectSummary(getProject(project.id)) });
+      }
+      if (req.method === 'POST' && sub === '/duplicate') {
+        try {
+          const sum0 = projectSummary(project);
+          const parent = path.dirname(project.path);
+          const base = path.basename(project.path).replace(/ 副本\d*$/, '') + ' 副本';
+          let dest = path.join(parent, base); let n = 2;
+          while (fs.existsSync(dest)) dest = path.join(parent, `${base}${n++}`);
+          copyProjectTree(project.path, dest, sum0.kind === 'map' ? new Set() : new Set(['node_modules', 'dist', 'dist-ssr', '.vite', '.cache']));
+          if (sum0.kind === 'map') {
+            const mf = path.join(dest, 'map', 'meta.json');
+            if (fs.existsSync(mf)) {
+              const mm = JSON.parse(fs.readFileSync(mf, 'utf8'));
+              mm.displayName = (mm.displayName || mm.name || sum0.title) + ' 副本';
+              mm.name = mm.displayName;
+              fs.writeFileSync(mf, JSON.stringify(mm, null, 2));
+            }
+          }
+          const item = registerProject(dest);
+          pushEvent('project', `复制项目「${sum0.title}」`, { projectId: item.id });
+          return ok(res, { project: projectSummary(item) });
+        } catch (e) { return fail(res, 500, '复制失败：' + (e.message || e)); }
+      }
+      if (req.method === 'POST' && sub === '/backup') {
+        try {
+          const res0 = backupProject(project);
+          return res0.ok ? ok(res, res0) : fail(res, 500, res0.error);
+        } catch (e) { return fail(res, 500, '备份失败：' + (e.message || e)); }
       }
       if (req.method === 'POST' && sub === '/close') {
         const cfg = loadConfig();
@@ -1709,7 +1849,7 @@ const server = http.createServer(async (req, res) => {
 
       /* ---------- 内核运行（dao3 GameRuntime）：真实世界数据 + 完整 meta ---------- */
       if (req.method === 'GET' && sub === '/kernel-world') {
-        try { return ok(res, buildKernelWorld(project)); } catch (e) { return fail(res, 500, e.message || String(e)); }
+        try { return okGz(req, res, buildKernelWorldCached(project)); } catch (e) { return fail(res, 500, e.message || String(e)); }
       }
       if (req.method === 'GET' && sub.startsWith('/kernel-pic/')) {
         const rest = decodeURIComponent(sub.slice('/kernel-pic/'.length));
@@ -2008,6 +2148,196 @@ const server = http.createServer(async (req, res) => {
     try { fail(res, 500, e && e.message ? e.message : String(e)); } catch { /* ignore */ }
   }
 });
+
+/* ============================ 1.7.0 新增：系统信息 / 搜索 / 统计 / 备份 ============================ */
+
+function systemInfoPayload() {
+  const cfg = loadConfig();
+  let wsSize = 0;
+  try { wsSize = dirFileSize(cfg.workspace); } catch { /* ignore */ }
+  const cpus = os.cpus() || [];
+  const mem = process.memoryUsage();
+  return {
+    app: { name: 'Box3 Studio', version: APP_VERSION, repo: REPO_URL, site: SITE_URL },
+    os: { platform: process.platform, release: os.release(), arch: process.arch },
+    cpu: { model: (cpus[0] || {}).model || '', cores: cpus.length },
+    mem: { total: os.totalmem(), free: os.freemem(), rss: mem.rss, heapUsed: mem.heapUsed },
+    uptime: { process: Math.floor(process.uptime()), system: Math.floor(os.uptime()) },
+    runtime: {
+      node: process.versions.node, electron: process.versions.electron || '', v8: process.versions.v8,
+      chrome: process.versions.chrome || '', builtin: !!process.versions.electron,
+      npmEmbedded: fs.existsSync(BUNDLED_NPM_CLI), boxplayEmbedded: fs.existsSync(BUNDLED_BOXPLAY),
+    },
+    paths: { workspace: cfg.workspace, config: CONFIG_DIR, home: HOME },
+    workspaceBytes: wsSize,
+    projects: cfg.projects.length,
+    now: Date.now(),
+  };
+}
+
+function listTemplates() {
+  const out = [];
+  try {
+    for (const e of fs.readdirSync(TEMPLATE_DIR, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      let meta = {};
+      try { meta = JSON.parse(fs.readFileSync(path.join(TEMPLATE_DIR, e.name, 'template.json'), 'utf8')); } catch { /* 无 template.json */ }
+      if (!meta.title) meta.title = e.name === 'box3-starter' ? 'React + TypeScript（默认）' : e.name;
+      if (!meta.desc) meta.desc = e.name === 'box3-starter' ? 'React 19 + Vite + TypeScript，带示例场景与完整方块清单' : '';
+      out.push({ id: e.name, title: meta.title, desc: meta.desc, tags: Array.isArray(meta.tags) ? meta.tags : [] });
+    }
+  } catch { /* ignore */ }
+  // 默认模板排最前
+  out.sort((a, b) => (a.id === 'box3-starter' ? -1 : b.id === 'box3-starter' ? 1 : a.id.localeCompare(b.id)));
+  return out;
+}
+
+function walkProjectStats(root) {
+  let files = 0, bytes = 0; const byExt = {};
+  const walk = (dir, depth) => {
+    if (depth > 8) return;
+    let ents = [];
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (e.name === 'node_modules' || e.name === '.git' || e.name === 'dist' || e.name === '.cache') continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { walk(full, depth + 1); continue; }
+      let st; try { st = fs.statSync(full); } catch { continue; }
+      files++; bytes += st.size;
+      const ext = path.extname(e.name).toLowerCase() || '其他';
+      byExt[ext] = (byExt[ext] || 0) + st.size;
+    }
+  };
+  walk(root, 0);
+  return { files, bytes, byExt };
+}
+
+function projectStats(project) {
+  const sum = projectSummary(project);
+  const ws = walkProjectStats(project.path);
+  const st = { kind: sum.kind, files: ws.files, bytes: ws.bytes, byExt: ws.byExt, scenes: 0, voxa: 0, scripts: 0, scriptLines: 0, audios: 0, images: 0, models: 0 };
+  const countFiles = (rel, re) => { try { return fs.readdirSync(path.join(project.path, rel)).filter((f) => re.test(f)).length; } catch { return 0; } };
+  const countDirs = (rel) => { try { return fs.readdirSync(path.join(project.path, rel), { withFileTypes: true }).filter((e) => e.isDirectory()).length; } catch { return 0; } };
+  st.scripts = countFiles('assets/scripts/client', /\.js$/i) + countFiles('assets/scripts/server', /\.js$/i) + countFiles('assets/scripts/other', /\.js$/i);
+  st.audios = countFiles('public/audios', /.+/);
+  st.images = countFiles('public/images', /.+/);
+  st.models = Math.max(countDirs('public/models'), countFiles('public', /\.(glb|gltf|bin)$/i));
+  if (sum.kind === 'map') {
+    let lines = 0;
+    const walkJs = (dir) => {
+      let ents = []; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of ents) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walkJs(full);
+        else if (/\.js$/i.test(e.name)) { try { lines += fs.readFileSync(full, 'utf8').split(/\r?\n/).length; } catch { /* ignore */ } }
+      }
+    };
+    walkJs(path.join(project.path, 'assets', 'scripts'));
+    st.scriptLines = lines;
+    st.voxels = (sum.map && sum.map.voxels) || 0;
+    st.distinct = (sum.map && sum.map.distinct) || 0;
+    st.shape = (sum.map && sum.map.shape) || null;
+  } else {
+    try { st.scenes = scanScenes(project.path).length; } catch { st.scenes = 0; }
+    try { st.voxa = scanVoxa(project.path).length; } catch { st.voxa = 0; }
+  }
+  return st;
+}
+
+function copyProjectTree(src, dst, skip) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    if (skip && skip.has(e.name)) continue;
+    const s = path.join(src, e.name), d = path.join(dst, e.name);
+    if (e.isDirectory()) copyProjectTree(s, d, skip);
+    else if (e.isFile()) fs.copyFileSync(s, d);
+  }
+}
+
+function listBackups() {
+  const dir = path.join(CONFIG_DIR, 'backups');
+  let backups = [];
+  try {
+    backups = fs.readdirSync(dir).filter((f) => f.endsWith('.zip'))
+      .map((f) => { const st = fs.statSync(path.join(dir, f)); return { file: f, size: st.size, at: st.mtimeMs }; })
+      .sort((a, b) => b.at - a.at);
+  } catch { /* 尚无备份 */ }
+  return { dir, backups };
+}
+
+function backupProject(project) {
+  const dir = path.join(CONFIG_DIR, 'backups');
+  fs.mkdirSync(dir, { recursive: true });
+  const sum = projectSummary(project);
+  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+  const safeTitle = (safeFileName(sum.title) || 'project').replace(/\s+/g, '_');
+  const out = path.join(dir, `${safeTitle}-${stamp}.zip`);
+  const tarBin = IS_WIN ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+  const relName = path.basename(project.path);
+  const args = ['-a', '-c', '-f', out, '--exclude', 'node_modules', '--exclude', 'dist', '--exclude', '.git', '-C', path.dirname(project.path), relName];
+  const r = spawnSync(tarBin, args, { timeout: 240000, encoding: 'utf8' });
+  if (r.status !== 0 || !fs.existsSync(out)) {
+    const msg = String((r.stderr || r.stdout || r.error || '') + '').trim().split(/\r?\n/).pop() || ('tar 退出码 ' + r.status);
+    try { fs.rmSync(out, { force: true }); } catch { /* ignore */ }
+    return { ok: false, error: '备份失败：' + msg };
+  }
+  // 只保留最近 12 份
+  try {
+    const all = fs.readdirSync(dir).filter((f) => f.endsWith('.zip')).map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t);
+    for (const x of all.slice(12)) fs.rmSync(path.join(dir, x.f), { force: true });
+  } catch { /* ignore */ }
+  pushEvent('backup', `备份「${sum.title}」→ ${path.basename(out)}`, { projectId: project.id });
+  return { ok: true, file: out, name: path.basename(out), size: fs.statSync(out).size };
+}
+
+/** 全局搜索：项目名 + 代码/配置行（可限定 projectId）；返回 { results, query } */
+function globalSearch(rawQ, projectId, limit = 90) {
+  const q = String(rawQ || '').trim().toLowerCase();
+  if (!q) return { query: '', results: [] };
+  const out = [];
+  const cfg = loadConfig();
+  for (const p0 of cfg.projects) {
+    let sum; try { sum = projectSummary(p0); } catch { continue; }
+    if (!projectId && String(sum.title || sum.name || '').toLowerCase().includes(q)) {
+      out.push({ type: 'project', projectId: sum.id, title: sum.title, kind: sum.kind, sub: sum.kind === 'map' ? '神岛地图' : 'Box3 工程' });
+    }
+  }
+  const targets = projectId ? cfg.projects.filter((x) => { try { return projectSummary(x).id === projectId; } catch { return false; } }) : cfg.projects;
+  const FILE_RE = /\.(js|mjs|cjs|ts|tsx|jsx|json|css|html|md|txt|yml|yaml)$/i;
+  const DIRS = ['assets/scripts', 'src', 'config', 'map'];
+  let scanned = 0;
+  for (const p0 of targets) {
+    if (out.length >= limit) break;
+    let sum; try { sum = projectSummary(p0); } catch { continue; }
+    const root = p0.path;
+    const walk = (dir, depth) => {
+      if (depth > 4 || scanned > 1800 || out.length >= limit) return;
+      let ents = []; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of ents) {
+        if (scanned > 1800 || out.length >= limit) return;
+        if (e.name.startsWith('.') || e.name === 'node_modules' || e.name === 'dist') continue;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) { walk(full, depth + 1); continue; }
+        if (!FILE_RE.test(e.name)) continue;
+        let st; try { st = fs.statSync(full); } catch { continue; }
+        if (st.size > 1.2 * 1024 * 1024) continue;
+        scanned++;
+        const rel = path.relative(root, full).split(path.sep).join('/');
+        if (e.name.toLowerCase().includes(q)) out.push({ type: 'file', projectId: sum.id, projectTitle: sum.title, title: rel, kind: sum.kind, sub: '文件名命中' });
+        let txt; try { txt = fs.readFileSync(full, 'utf8'); } catch { continue; }
+        if (!txt.toLowerCase().includes(q)) continue;
+        const lines = txt.split(/\r?\n/);
+        for (let i = 0; i < lines.length && out.length < limit; i++) {
+          if (lines[i].toLowerCase().includes(q)) {
+            out.push({ type: 'line', projectId: sum.id, projectTitle: sum.title, title: rel + ':' + (i + 1), kind: sum.kind, sub: lines[i].trim().slice(0, 140), line: i + 1 });
+          }
+        }
+      }
+    };
+    for (const d of DIRS) walk(path.join(root, d), 0);
+  }
+  return { query: q, results: out.slice(0, limit) };
+}
 
 function runCapture(cmd, args, cwd, timeoutMs) {
   return new Promise((resolve) => {

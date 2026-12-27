@@ -81,3 +81,44 @@ body.play-page #toast { z-index: 1000; }
   border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .05);
 }
 #playBoot .pb-actions button:hover { border-color: rgba(227, 166, 60, .55); color: #ffd98a; }
+/* ============================ 1.7.0 · 运行页工具 ============================ */
+.pe-perf {
+  position: fixed; top: 54px; right: 14px; z-index: 950; display: none; width: 236px;
+  background: rgba(12, 11, 10, .84); border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px;
+  backdrop-filter: blur(6px); color: #f2ede6; font: 11px/1.5 MiSans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  padding: 8px 10px 7px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); pointer-events: none; user-select: none;
+}
+.pe-perf header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 5px; padding-bottom: 5px; border-bottom: 1px solid rgba(255, 255, 255, .09); }
+.pe-perf header b { font-size: 11.5px; letter-spacing: .06em; color: #ffd98a; }
+.pe-perf header span { font-size: 9.5px; color: rgba(255, 255, 255, .38); }
+.pe-perf .pp-row { display: flex; justify-content: space-between; gap: 10px; padding: 1.5px 0; }
+.pe-perf .pp-row i { font-style: normal; color: rgba(255, 255, 255, .5); white-space: nowrap; }
+.pe-perf .pp-row b { font-weight: 600; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 10.8px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+.pe-perf .pp-row b.good { color: #7fd6a0; }
+.pe-perf .pp-row b.mid { color: #ffd98a; }
+.pe-perf .pp-row b.bad { color: #ff9aa5; }
+
+.pe-tip {
+  position: fixed; left: 50%; bottom: 58px; transform: translate(-50%, 8px); z-index: 960;
+  padding: 7px 16px; border-radius: 99px; font-size: 12px; letter-spacing: .3px; color: #f2ede6;
+  background: rgba(12, 11, 10, .82); border: 1px solid rgba(255, 255, 255, .13); backdrop-filter: blur(6px);
+  opacity: 0; pointer-events: none; transition: opacity .22s ease, transform .22s ease;
+  font-family: MiSans, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+.pe-tip.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* 沉浸模式：隐藏运行 HUD（设置面板 #gameHudSettings 保留） */
+body.play-page.hud-cinema #playEntry > * { opacity: 0 !important; pointer-events: none !important; transition: opacity .2s ease; }
+body.play-page.hud-cinema #playEntry > #gameChatInput { pointer-events: none !important; }
+body.play-page.hud-cinema #touchUI { display: none; }
+body.play-page.hud-cinema #gameHudSettings { opacity: 0; pointer-events: none; }
+body.play-page.hud-cinema #pePerf { display: block; }
+
+/* 键盘焦点与减少动效 */
+body.play-page button:focus-visible, body.play-page a:focus-visible { outline: 2px solid #ffd98a; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  body.play-page *, body.play-page *::before, body.play-page *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+@media (max-width: 720px) {
+  .pe-perf { top: 46px; right: 8px; width: 200px; font-size: 10px; }
+}

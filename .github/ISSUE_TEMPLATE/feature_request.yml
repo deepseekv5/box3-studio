@@ -1,0 +1,23 @@
+name: 功能建议
+description: 想要的新功能或界面改进
+labels: [enhancement]
+body:
+  - type: input
+    id: title
+    attributes:
+      label: 一句话概括
+      placeholder: 例如「地图里支持批量替换方块」
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: 使用场景与期望效果
+      placeholder: 在什么情况下会用到？现在怎么绕过去？希望它长什么样？
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      options: [方块搭建, 脚本编辑, Voxa 模型, 音乐 / 界面 / 天气, 运行页, 发布到 BoxPlay, 首页 / 世界, 其他]

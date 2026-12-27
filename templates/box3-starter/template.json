@@ -1,0 +1,5 @@
+{
+  "title": "React + TypeScript（默认）",
+  "desc": "React 19 + Vite + TypeScript，带示例场景与完整方块清单，适合做带 HUD/界面的玩法",
+  "tags": ["react", "vite", "typescript"]
+}

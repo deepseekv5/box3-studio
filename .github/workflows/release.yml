@@ -27,6 +27,10 @@ jobs:
         with:
           node-version: 22
 
+      - name: 发布前自检
+        shell: bash
+        run: node scripts/verify.mjs
+
       - name: 读取版本号
         id: ver
         shell: bash

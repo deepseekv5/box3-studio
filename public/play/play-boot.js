@@ -66,7 +66,13 @@ function bootFail(err) {
   act.className = 'pb-actions';
   const retry = document.createElement('button'); retry.textContent = '重新载入'; retry.onclick = () => location.reload();
   const back = document.createElement('button'); back.textContent = '返回编辑器'; back.onclick = () => exitPlay();
-  act.append(retry, back);
+  const copy = document.createElement('button'); copy.textContent = '复制错误信息';
+  copy.onclick = () => {
+    const txt = (Array.isArray(window.__errLog) && window.__errLog.length ? window.__errLog.join('\n') : box.textContent) + '\n---\n' + box.textContent;
+    const done = () => { copy.textContent = '已复制'; setTimeout(() => { copy.textContent = '复制错误信息'; }, 1600); };
+    try { navigator.clipboard.writeText(txt).then(done).catch(() => {}); } catch { /* ignore */ }
+  };
+  act.append(retry, back, copy);
   st.appendChild(act);
   const bar = $('pbBar'); if (bar) bar.style.width = '100%';
   const num = $('pbPct'); if (num) num.textContent = '!';
@@ -361,3 +367,113 @@ window.addEventListener('keydown', (e) => {
 });
 
 boot().catch((err) => { bootFail(err); });
+
+/* ================= 1.7.0 · 运行页工具：F3 性能面板 / F2 沉浸模式 / 加载统计 ================= */
+(function playTools() {
+  const $id = (id) => document.getElementById(id);
+  const t0 = performance.now();
+  window.__bootMs = 0;
+
+  // 加载耗时统计：等加载层隐藏后写到脚注
+  const bootWatch = setInterval(() => {
+    const b = $id('playBoot');
+    if (b && (b.classList.contains('gone') || b.style.display === 'none')) {
+      window.__bootMs = Math.round(performance.now() - t0);
+      const foot = $id('pbFoot');
+      if (foot && !/加载用时/.test(foot.textContent)) foot.textContent += ` · 加载用时 ${(window.__bootMs / 1000).toFixed(1)}s`;
+      clearInterval(bootWatch);
+    }
+  }, 250);
+  setTimeout(() => clearInterval(bootWatch), 90000);
+
+  /* ---------- F3 性能面板 ---------- */
+  let perfOn = false, perfEl = null, perfTimer = null;
+  let frames = 0, winStart = performance.now(), fps = 0, frameMs = 16.7;
+  function loop(now) {
+    const dt = now - (loop._last || now);
+    loop._last = now;
+    if (dt > 0 && dt < 1000) frameMs = frameMs * 0.9 + dt * 0.1;
+    frames++;
+    if (now - winStart >= 500) { fps = Math.round((frames * 1000) / (now - winStart)); frames = 0; winStart = now; }
+    if (perfOn) paintPerf();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  function memText() {
+    const m = performance.memory;
+    if (!m) return '—';
+    return `${Math.round(m.usedJSHeapSize / 1048576)} / ${Math.round(m.jsHeapSizeLimit / 1048576)} MB`;
+  }
+  function paintPerf() {
+    if (!perfEl) return;
+    const g = window.__game || {};
+    const st = window.__playStat || {};
+    const tickVal = g.tick ?? g.ticks ?? g.serverTick ?? g.worldTick ?? null;
+    const coords = ($id('gameCoords')?.textContent || '').trim() || '—';
+    const gstate = ($id('gameState')?.textContent || '').trim();
+    const q = ($id('qualityLabel')?.textContent || '').trim();
+    const rows = [
+      ['FPS', String(fps), fps >= 50 ? 'good' : fps >= 30 ? 'mid' : 'bad'],
+      ['帧耗时', frameMs.toFixed(1) + ' ms', frameMs <= 20 ? 'good' : frameMs <= 33 ? 'mid' : 'bad'],
+      ['JS 堆内存', memText(), ''],
+      ['Game tick', tickVal == null ? '—' : String(tickVal), ''],
+      ['玩家坐标', coords, ''],
+      ['状态', gstate || '—', ''],
+      ['模型 / 网格', `${st.models ?? '—'} / ${st.meshes ?? '—'}`, ''],
+      ['脚本数', String(st.scripts ?? '—'), ''],
+      ['内核来源', st.kernelSource || '—', ''],
+      ['画质', q || '—', ''],
+      ['画布', `${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio || 1}x`, ''],
+      ['加载用时', window.__bootMs ? (window.__bootMs / 1000).toFixed(1) + ' s' : '—', ''],
+    ];
+    perfEl.innerHTML = '<header><b>性能监视</b><span>F3 关闭</span></header>' + rows.map(([k, v, cls]) =>
+      `<div class="pp-row"><i>${k}</i><b class="${cls || ''}">${String(v).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))}</b></div>`).join('');
+  }
+  function togglePerf(force) {
+    perfOn = force === undefined ? !perfOn : !!force;
+    if (perfOn) {
+      if (!perfEl) {
+        perfEl = document.createElement('div');
+        perfEl.id = 'pePerf';
+        perfEl.className = 'pe-perf';
+        document.body.appendChild(perfEl);
+      }
+      perfEl.style.display = 'block';
+      paintPerf();
+    } else if (perfEl) perfEl.style.display = 'none';
+  }
+
+  /* ---------- F2 沉浸模式（隐藏 HUD） ---------- */
+  let cinemaOn = false, tipEl = null, tipTimer = null;
+  function flashTip(text) {
+    if (!tipEl) {
+      tipEl = document.createElement('div');
+      tipEl.id = 'peTip';
+      tipEl.className = 'pe-tip';
+      document.body.appendChild(tipEl);
+    }
+    tipEl.textContent = text;
+    tipEl.classList.add('show');
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => tipEl.classList.remove('show'), 1800);
+  }
+  function toggleCinema(force) {
+    cinemaOn = force === undefined ? !cinemaOn : !!force;
+    document.body.classList.toggle('hud-cinema', cinemaOn);
+    flashTip(cinemaOn ? '沉浸模式：已隐藏 HUD（按 F2 恢复）' : '已恢复 HUD');
+  }
+
+  /* ---------- 快捷键 ---------- */
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'F3') { e.preventDefault(); e.stopPropagation(); togglePerf(); }
+    else if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); toggleCinema(); }
+  }, true);
+
+  /* ---------- 页面隐藏时安全停掉运行（避免音频/定时器泄漏） ---------- */
+  window.addEventListener('pagehide', () => {
+    try { if (typeof window.__stopPlay === 'function') window.__stopPlay(); } catch { /* ignore */ }
+  });
+
+  window.__playTools = { togglePerf, toggleCinema, flashTip, get fps() { return fps; }, get cinema() { return cinemaOn; }, get perf() { return perfOn; } };
+})();

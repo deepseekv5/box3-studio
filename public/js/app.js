@@ -7,6 +7,7 @@ import { voxaView } from './voxa.js';
 import { audioView, uiView, weatherView, mapModelsView } from './map-panels.js';
 import { runtimeView } from './runtime.js';
 import { worldView } from './world.js';
+import { initStudio } from './studio.js';
 
 const state = {
   config: null,
@@ -47,6 +48,27 @@ async function init() {
   setLogCollapsed(true);
   updateStatusBar();
   await showHome();
+  initStudio({
+    state, api, h, clear, icon, toast, customModal, confirmModal, promptModal,
+    showHome, showWorld, showView, openProject, openCodeAt,
+    openPublishDialog: () => openPublishDialog(),
+    openPreviewOrRun: () => $('btn-preview')?.click(),
+    runAction: (action, extra) => runAction(action, extra),
+    newProject: () => newProjectDialog(),
+    openFolder: () => pickAndOpenFolder(),
+    importMapZip: () => pickAndImportMapZip(),
+    toggleLog: () => setLogCollapsed(!state.logCollapsed),
+    getLogText: () => ($('log-body')?.innerText || ''),
+    refreshConfig: () => refreshConfig(),
+  });
+}
+
+/** 命令面板搜索命中代码行时：打开项目并定位文件 */
+async function openCodeAt(projectId, relPath) {
+  if (!state.project || state.project.id !== projectId) await openProject(projectId);
+  if (!state.project || state.project.id !== projectId || !relPath) return;
+  showView('code');
+  try { await codeView.openFile(relPath); } catch (e) { toast('打开文件失败：' + e.message, 'err'); }
 }
 
 /* ---------------------------------- 顶栏 ---------------------------------- */
@@ -94,7 +116,6 @@ function bindTopbar() {
       if (k === 'n') { e.preventDefault(); newProjectDialog(); }
       else if (k === 'o') { e.preventDefault(); pickAndOpenFolder(); }
       else if (k === 'g') { e.preventDefault(); showWorld(); }
-      else if (k === 'k') { e.preventDefault(); const inp = document.getElementById('hm-search-input'); if (inp) { inp.focus(); inp.select(); } }
     }
   });
 }
@@ -194,17 +215,35 @@ function goHome() {
   showHome();
 }
 
-function newProjectDialog() {
+async function newProjectDialog() {
+  let templates = [];
+  try { templates = (await api('/api/templates')).templates || []; } catch { /* 走默认 */ }
+  if (!templates.length) templates = [{ id: 'box3-starter', title: 'React + TypeScript（默认）', desc: 'React 19 + Vite + TypeScript，带示例场景与完整方块清单', tags: [] }];
+  let tplChoice = templates[0].id;
   const nameIn = h('input', { class: 'input', placeholder: '例如：我的方块小镇', autocomplete: 'off' });
   const dirIn = h('input', { class: 'input', value: state.config?.workspace || '', autocomplete: 'off' });
   const errEl = h('div', { class: 'err-line' }, '');
+  const tplDesc = h('div', { class: 'hint' }, templates[0].desc || '');
+  const tplGrid = h('div', { class: 'tpl-grid' },
+    ...templates.map((t) => {
+      const card = h('button', { class: 'tpl-card' + (t.id === templates[0].id ? ' active' : ''), type: 'button', onclick: () => {
+        tplChoice = t.id;
+        tplGrid.querySelectorAll('.tpl-card').forEach((el) => el.classList.toggle('active', el === card));
+        tplDesc.textContent = t.desc || '';
+      } },
+        h('b', null, t.title),
+        h('span', null, (t.tags || []).map((x) => '#' + x).join(' ')),
+      );
+      return card;
+    }),
+  );
   let createBtn = null;
   const submit = async (close) => {
     const name = nameIn.value.trim();
     if (!name) { errEl.textContent = '请填写项目名称'; nameIn.focus(); return; }
     createBtn.disabled = true; createBtn.textContent = '正在创建…';
     try {
-      const res = await api('/api/projects/create', { method: 'POST', body: { name, parentDir: dirIn.value.trim() || undefined } });
+      const res = await api('/api/projects/create', { method: 'POST', body: { name, parentDir: dirIn.value.trim() || undefined, template: tplChoice } });
       close(true);
       toast('项目已创建，正在安装依赖…', 'ok');
       setLogCollapsed(false);
@@ -218,9 +257,10 @@ function newProjectDialog() {
   };
   customModal({
     title: '新建 Box3 项目',
-    subtitle: '生成 Vite + React + @boxplay/box3 模板，自动执行 boxplay sdk box3 与 npm install',
-    width: 470,
+    subtitle: '选模板 → 生成工程 → 内嵌 boxplay sdk box3 与 npm install 自动装依赖',
+    width: 500,
     body: [
+      h('div', { class: 'field' }, h('label', null, '项目模板'), tplGrid, tplDesc),
       h('div', { class: 'field' }, h('label', null, '项目名称'), nameIn),
       h('div', { class: 'field' }, h('label', null, '保存位置'),
         h('div', { class: 'input-row' },
@@ -308,6 +348,7 @@ function renderHome() {
           ...env.map((e) => h('span', { class: 'hm-meta-item' + (e.ok ? '' : ' warn') },
             h('i', { class: 'hm-pip' }), e.label, h('b', null, e.ok ? '就绪' : '未找到'))),
           h('span', { class: 'hm-meta-item' }, h('i', { class: 'hm-pip info' }), '本地服务', h('b', { class: 'mono' }, '127.0.0.1:' + (location.port || 43610))),
+          h('span', { class: 'hm-meta-item' }, h('i', { class: 'hm-pip info' }), 'Box3 Studio', h('b', { class: 'mono' }, 'v' + (cfg.version || ''))),
         ),
       ),
     ),
