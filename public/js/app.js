@@ -27,9 +27,11 @@ const state = {
 const $ = (id) => document.getElementById(id);
 const VIEW_LABEL = { home: '项目', world: '世界', builder: '方块搭建', code: '脚本', voxa: '模型', audio: '音乐', ui: '界面', weather: '天气' };
 const ALL_VIEWS = ['builder', 'code', 'voxa', 'mapmodels', 'audio', 'ui', 'weather'];
-const isMapProject = () => state.project?.kind === 'map';
+const isBox3Import = () => !!state.project?.map?.box3Import;
+// 1.12.0：神岛地图与 Box3 导入工程（.boxproject / zip）都算地图类：顶栏统一给「预览」+「运行」
+const isMapProject = () => state.project?.kind === 'map' || isBox3Import();
 // 地图资源面板（音乐 / 界面 / 天气 / 模型 + 搭建器）：神岛地图导出包 或 Box3 导入工程（.boxproject）
-const hasMapPanels = () => state.project?.kind === 'map' || !!state.project?.map?.box3Import;
+const hasMapPanels = () => state.project?.kind === 'map' || isBox3Import();
 
 const callbacks = {
   onScenesChanged: (scenes) => { if (state.projectData) state.projectData.scenes = scenes; },
@@ -85,7 +87,14 @@ function bindTopbar() {
   $('btn-build').onclick = () => runAction('build');
   $('btn-preview').onclick = () => {
     if (!state.project) return;
-    if (isMapProject()) { runtimeView.enter(); return; }
+    if (isMapProject()) { runtimeView.enter('preview'); return; }
+    runAction('dev');
+  };
+  // 1.12.0：运行 —— 神岛地图进内核（主控玩家）；BoxProject 启动 BoxPlay 运行环境直接玩
+  if ($('btn-play')) $('btn-play').onclick = () => {
+    if (!state.project) return;
+    if (state.project.kind === 'map') { runtimeView.enter('play'); return; }
+    if (isBox3Import()) { runAction('dev'); return; }
     runAction('dev');
   };
   $('btn-publish').onclick = async () => {
@@ -555,19 +564,28 @@ async function openProject(id) {
     state.project = data.project;
     state.projectData = data;
     const mapKind = data.project.kind === 'map';
-    const mapRes = mapKind || !!data.project.map?.box3Import;
+    const box3Import = !!data.project.map?.box3Import;
+    const mapRes = mapKind || box3Import;
     openBootTitle(data.project.title || data.project.name || (mapRes ? '地图' : '项目'));
     openBootStage(24, mapRes ? '正在载入地图工程…' : '正在装配编辑器…');
     $('view-home').classList.add('hidden');
     $('view-world').classList.add('hidden');
     $('view-tabs').classList.remove('hidden');
-    // 顶栏动作：地图工程 = 运行 + 发布；Box3 工程 = 构建 + 预览 + 发布
+    // 顶栏动作：地图 / BoxProject = 预览 + 运行 + 发布；普通 Box3 工程 = 构建 + 预览 + 发布
     $('top-actions').classList.remove('hidden');
-    $('top-actions').classList.toggle('is-map', mapKind);
-    $('btn-build').classList.toggle('hidden', mapKind);
-    $('btn-preview-txt').textContent = mapKind ? '运行' : '预览';
-    $('btn-preview').title = mapKind ? '以主控玩家进入地图内核运行' : 'boxplay dev dist 本地预览';
-    $('btn-preview-use').setAttribute('href', mapKind ? '#i-play' : '#i-eye');
+    $('top-actions').classList.toggle('is-map', mapRes);
+    $('btn-build').classList.toggle('hidden', mapRes);
+    // 预览：编辑器内快速预览（3D 地形 / 模型 / 界面 / 音乐 / 天气，Esc 退出），地图类始终可见
+    $('btn-preview').className = 'btn top-act ' + (mapRes ? 'ghost' : 'accent');
+    $('btn-preview-txt').textContent = '预览';
+    $('btn-preview').title = mapKind ? '编辑器内快速预览地图：3D 地形 / 模型 / 界面 / 音乐 / 天气（Esc 退出）'
+      : box3Import ? '编辑器内快速预览 Box3 地图：3D 地形 / 界面 / 音乐 / 天气（Esc 退出）'
+      : 'boxplay dev dist 本地预览';
+    $('btn-preview-use').setAttribute('href', '#i-eye');
+    // 运行：神岛地图走内核主控玩家；BoxProject 启动 BoxPlay 运行环境直接开玩
+    $('btn-play').classList.toggle('hidden', !mapRes);
+    $('btn-play-txt').textContent = mapKind ? '运行' : '运行游戏';
+    $('btn-play').title = mapKind ? '以主控玩家进入地图内核运行（脚本 / 界面 / 音乐 / 天气全生效）' : '启动 BoxPlay 运行环境，直接运行这个 BoxProject 游戏';
     $('btn-publish-txt').textContent = '发布';
     $('btn-publish').title = mapKind ? '把地图（内核 / 体素 / 模型 / 音乐 / 界面 / 天气）打包经内嵌 BoxPlay CLI 上传发布到 BoxPlay' : 'boxplay upload dist 发布到 BoxPlay';
     $('btn-publish-use').setAttribute('href', mapKind ? '#i-send' : '#i-upload');
@@ -584,10 +602,9 @@ async function openProject(id) {
       openBootStage(68, '正在载入地图资源…');
       await Promise.all([mapModelsView.mount(data), audioView.mount(data), uiView.mount(data), weatherView.mount(data)]);
       runtimeView.reset();
-      if (mapKind) {
-        openBootStage(88, '正在准备运行内核…');
-        runtimeView.prepare(data, builder.runtime()).catch((e) => console.warn('[runtime] prepare', e));
-      }
+      // 1.12.0：地图与 BoxProject 都准备运行时（编辑器内预览用：界面 / 音乐 / 天气 / 模型）
+      openBootStage(88, '正在准备运行资源…');
+      runtimeView.prepare(data, builder.runtime()).catch((e) => console.warn('[runtime] prepare', e));
     } else {
       runtimeView.reset();
       await voxaView.mount(data, callbacks);
@@ -854,6 +871,8 @@ function previewSrcFor(url) {
 }
 function openPreview(url) {
   $('preview-url').textContent = url;
+  const lbl = document.getElementById('pv-label-txt');
+  if (lbl) lbl.textContent = isBox3Import() ? 'BoxPlay 运行 · 本地游戏服务' : (isMapProject() ? '本地预览' : '本地预览');
   $('preview-loading').classList.remove('hidden');
   $('preview-frame').src = previewSrcFor(url);
   $('preview-overlay').classList.remove('hidden');

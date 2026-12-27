@@ -1,3 +1,20 @@
+## Box3 Studio 1.12.0 · 预览 + 运行 双按钮，神岛地图与 BoxProject 都能跑
+
+下载后解压即用：**macOS** 解压得到 `Box3 Studio.app`；**Windows** 解压后运行 `Box3 Studio/Box3 Studio.exe`。两端都内嵌 Node / npm / BoxPlay CLI，**不需要安装任何环境**。
+
+### 1.12.0 新增：地图类项目顶栏「预览」+「运行」
+- 神岛地图（zip 导入的 Box3 地图）：「预览」+「运行」+「发布」（之前只有「运行」，没有预览按钮）
+- BoxProject（.boxproject 导入的做好的游戏）：「预览」+「运行游戏」+「发布」（之前没有运行入口）
+- 普通 Box3 工程：保持「构建」+「预览」+「发布」
+
+### 1.12.0 新增：预览 / 运行各自做什么
+- 预览：编辑器内 3D 快速预览（地形 / 模型 / 界面 / 音乐 / 天气，Esc 退出）；Box3 导入工程按自身包围盒自动取景，38 首音乐走 imported-media 直链播放
+- 运行：神岛地图 → 内核运行页 `/play/index.html`（加载动画 → 主控玩家进图）；BoxProject → 启动 BoxPlay 本地运行环境（boxplay dev dist），预览层直接运行游戏并标明「BoxPlay 运行 · 本地游戏服务」
+
+### 1.12.0 修复
+- BoxProject 打开工程未调用 runtimeView.prepare，预览 / 运行缺少运行时资源
+- 无场景模型的地图不再显示「场景模型 0/0」悬浮胶囊；空界面节点提示贴合 Box3 地图
+
 ## Box3 Studio 1.11.0 · 应用内更新重做 + 残留旧进程清理
 
 下载后解压即用：**macOS** 解压得到 `Box3 Studio.app`；**Windows** 解压后运行 `Box3 Studio/Box3 Studio.exe`。两端都内嵌 Node / npm / BoxPlay CLI，**不需要安装任何环境**。

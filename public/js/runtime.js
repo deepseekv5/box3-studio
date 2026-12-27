@@ -37,7 +37,7 @@ export function renderUiHud(container, nodes, pictures, pid, opts = {}) {
 
   const entries = hudEntries(nodes);
   if (!entries.length) {
-    wrap.append(h('div', { class: 'rt-hud-empty' }, '该工程没有 uiTree.json 界面数据'));
+    wrap.append(h('div', { class: 'rt-hud-empty' }, opts.emptyText || '该工程没有 uiTree.json 界面数据'));
     return;
   }
   const byId = {};
@@ -305,6 +305,8 @@ export const runtimeView = {
     const c = document.getElementById('rt-layer-count');
     if (c) c.textContent = this.modelsLoaded + ' / ' + this.modelsTotal;
     if (this.layerBtn) {
+      // 没有场景模型的地图（如 BoxProject 纯体素地图）不显示「场景模型 0/0」胶囊
+      this.layerBtn.style.display = this.modelsTotal ? '' : 'none';
       this.layerBtn.classList.toggle('off', !this.modelsVisible);
       const sp = this.layerBtn.querySelector('span');
       if (sp) sp.textContent = this.modelsVisible ? '场景模型 ' : '模型已隐藏 ';
@@ -517,18 +519,38 @@ export const runtimeView = {
     this.openKernelPlay(pid, title);
   },
 
-  enter() {
+  /** mode='preview'：编辑器内快速预览（3D 地形 / 模型 / 界面 / 音乐 / 天气，Esc 退出）
+   *  mode='play'  ：神岛地图走内核运行页（主控玩家真正进图）；其余按预览处理 */
+  enter(mode) {
     if (this.running || this.kernelPlay) return;
+    const act = mode === 'preview' ? 'preview' : 'play';
     // 神岛地图项目：走内核运行（主控玩家进图游玩）
-    if (this.mapProject && this.pid) { this.openKernelPlay(); return; }
+    if (act === 'play' && this.mapProject && this.pid) { this.openKernelPlay(); return; }
     const rt = this.rt;
     if (!rt || !this.assets) { toast('资源尚未准备好，请稍候再试', 'err'); return; }
     this.running = true;
     this.savedCam = { pos: rt.camera.position.clone(), target: rt.controls.target.clone() };
     rt.setRunMode(true);
-    // 运行机位：从校园西南侧俯瞰教学楼 / 操场 / 实体模型（楼、桌椅、门窗、自行车…）
-    rt.camera.position.set(64, 56, 214);
-    rt.controls.target.set(134, 14, 130);
+    if (this.mapProject) {
+      // 运行机位：从校园西南侧俯瞰教学楼 / 操场 / 实体模型（楼、桌椅、门窗、自行车…）
+      rt.camera.position.set(64, 56, 214);
+      rt.controls.target.set(134, 14, 130);
+    } else if (rt.cells && rt.cells.size) {
+      // 1.12.0：Box3 导入地图按自身包围盒取景（居中俯瞰整张图）
+      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      for (const k of rt.cells.keys()) {
+        const [x, y, z] = rt.parseK(k);
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+      }
+      if (isFinite(minX)) {
+        const cx = (minX + maxX) / 2 + 0.5, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2 + 0.5;
+        const r = Math.max(8, Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) * 0.5);
+        rt.controls.target.set(cx, cy, cz);
+        rt.camera.position.set(cx + r * 0.62, cy + r * 0.78, cz + r * 0.95);
+      }
+    }
     rt.controls.update();
     this.buildHud(rt);
     this.renderHudUi();
@@ -630,7 +652,9 @@ export const runtimeView = {
 
   renderHudUi() {
     if (!this.uiLayer) return;
-    renderUiHud(this.uiLayer, this.assets?.uiTree, this.assets?.pictures, this.pid);
+    renderUiHud(this.uiLayer, this.assets?.uiTree, this.assets?.pictures, this.pid, {
+      emptyText: this.assets?.box3Import ? '这张 Box3 地图没有配置界面节点（presentation.nodes 为空）' : '',
+    });
     this.uiLayer.style.display = this.uiVisible ? '' : 'none';
   },
 
@@ -652,7 +676,8 @@ export const runtimeView = {
     idx = (idx + this.tracks.length) % this.tracks.length;
     this.trackIdx = idx;
     const t = this.tracks[idx];
-    this.audio.src = asset(this.pid, `public/audios/${t.file}`);
+    // 1.12.0：Box3 导入工程的音频带 url（imported-media 哈希文件），神岛地图走 public/audios
+    this.audio.src = t.url || asset(this.pid, `public/audios/${t.file}`);
     this.audio.volume = this.vol;
     this.audio.play().then(() => { this.playing = true; this.refreshAudioUi(); }).catch(() => { this.playing = false; this.refreshAudioUi(); });
     this.refreshAudioUi();
@@ -719,7 +744,7 @@ export const runtimeView = {
         onclick: () => this.playTrack(i),
       }, h('i'), h('span', null, this.trackName(t.file))));
     }
-    pl.append(h('div', { class: 'rt-pl-head' }, h('span', null, `播放列表 · ${this.tracks.length} 首（导出包 config/audioAssets.json）`), search), listEl);
+    pl.append(h('div', { class: 'rt-pl-head' }, h('span', null, `播放列表 · ${this.tracks.length} 首`), search), listEl);
     if (this._plQuery) { const inp = pl.querySelector('input'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
   },
 

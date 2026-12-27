@@ -98,6 +98,7 @@
         <div id="top-actions" class="hidden">
           <button class="btn ghost top-act" id="btn-build" title="npm run build 并 boxplay check dist"><svg class="ico" width="13" height="13"><use href="#i-wrench"/></svg><span id="btn-build-txt">构建</span></button>
           <button class="btn accent top-act" id="btn-preview" title="进入地图，以主控玩家运行"><svg class="ico" width="13" height="13"><use id="btn-preview-use" href="#i-play"/></svg><span id="btn-preview-txt">预览</span></button>
+          <button class="btn accent top-act hidden" id="btn-play" title="以主控玩家运行游戏"><svg class="ico" width="13" height="13"><use href="#i-play"/></svg><span id="btn-play-txt">运行</span></button>
           <button class="btn ghost top-act" id="btn-publish" title="发布这个项目"><svg class="ico" width="13" height="13"><use id="btn-publish-use" href="#i-send"/></svg><span id="btn-publish-txt">发布</span></button>
         </div>
       </div>
@@ -250,7 +251,7 @@
     <!-- 预览层 -->
     <div id="preview-overlay" class="hidden">
       <div class="preview-bar">
-        <span class="pv-label"><svg class="ico" width="12" height="12"><use href="#i-eye"/></svg>本地预览</span>
+        <span class="pv-label" id="pv-label"><svg class="ico" width="12" height="12"><use href="#i-eye"/></svg><span id="pv-label-txt">本地预览</span></span>
         <span class="url mono" id="preview-url"></span>
         <button class="btn sm ghost" id="preview-refresh"><svg class="ico" width="12" height="12"><use href="#i-refresh"/></svg><span>刷新</span></button>
         <button class="btn sm ghost" id="preview-browser"><svg class="ico" width="12" height="12"><use href="#i-external"/></svg><span>在浏览器打开</span></button>
