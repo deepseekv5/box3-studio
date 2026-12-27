@@ -77,7 +77,9 @@ async function main() {
     const stage = path.join(tmp, 'Box3 Studio');
     fs.mkdirSync(stage, { recursive: true });
     console.log('==> 解压 Electron (win32-x64)');
-    run('tar', ['-xf', ZIP, '-C', stage]);
+    // Windows 上必须用系统自带 bsdtar（能解 zip）；Git Bash 的 GNU tar 会把 D:\ 当远程主机
+    const tarExe = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+    run(tarExe, ['-xf', ZIP, '-C', stage]);
 
     console.log('==> 重命名主程序');
     const exeOld = path.join(stage, 'electron.exe');
