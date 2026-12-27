@@ -73,7 +73,7 @@ function cmpSemver(a, b) {
   return 0;
 }
 function openUrl(url) { return ctx.api('/api/open-url', { method: 'POST', body: { url } }).catch(() => {}); }
-function isMap() { return ctx.state.project?.kind === 'map' || !!ctx.state.project?.map; }
+function isMap() { return ctx.state.project?.kind === 'map' || !!ctx.state.project?.map?.box3Import; }
 
 /* ------------------------------- 偏好动作 ------------------------------- */
 function setTheme(id, silent) {
@@ -463,8 +463,8 @@ function buildCommands() {
     const views = [['builder', '搭建'], ['code', '脚本'], ['voxa', isMapP ? '模型（地图模型）' : '模型（Voxa）']];
     if (isMapP) views.push(['audio', '音乐'], ['ui', '界面'], ['weather', '天气']);
     for (const [v, label] of views) add('视图', `切换到「${label}」`, st.project.title || st.project.name, '', () => ctx.showView(v));
-    add('运行', '运行 / 预览项目', isMapP ? '以主控玩家进入地图内核' : 'boxplay dev 本地预览', '', () => ctx.openPreviewOrRun());
-    if (!isMapP) { add('运行', '构建项目', 'npm run build', '', () => ctx.runAction('build')); add('运行', '类型检查', 'tsc / 语法检查', '', () => ctx.runAction('check')); }
+    add('运行', '运行 / 预览项目', ctx.state.project?.kind === 'map' ? '以主控玩家进入地图内核' : 'boxplay dev 本地预览', '', () => ctx.openPreviewOrRun());
+    if (ctx.state.project?.kind !== 'map') { add('运行', '构建项目', 'npm run build', '', () => ctx.runAction('build')); add('运行', '类型检查', 'tsc / 语法检查', '', () => ctx.runAction('check')); }
     add('运行', '发布到 BoxPlay', '打包并经内嵌 BoxPlay CLI 上传', '', () => ctx.openPublishDialog());
     add('输出', '展开 / 收起输出面板', '查看构建与发布日志', '⌘J', () => ctx.toggleLog(), { always: true });
     add('输出', '复制输出日志', '把当前输出面板文本复制到剪贴板', '', async () => { const t = ctx.getLogText(); if (!t.trim()) return ctx.toast('输出面板是空的'); await copyText(t); ctx.toast('已复制输出日志', 'ok'); }, { always: true });

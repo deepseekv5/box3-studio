@@ -1,3 +1,15 @@
+## Box3 Studio 1.10.0 · Box3 导入工程全量解析 + 默认浏览器授权
+
+下载后解压即用：**macOS** 解压得到 `Box3 Studio.app`；**Windows** 解压后运行 `Box3 Studio/Box3 Studio.exe`。两端都内嵌 Node / npm / BoxPlay CLI，**不需要安装任何环境**；支持应用内更新。
+
+### 1.10.0 新增：.boxproject 全量解析
+- 地形 620,739 方块 → 可编辑场景；音乐 38 首可播放；界面节点树 + HUD 预览；雾 / 天空 / 时间 / 视距 / 雨雪实时预览并写回 `config.json` + `presentation.json`；事件音效 / 模型 / 脚本全部显示
+- 搭建器侧栏展示 Box3 导入来源（原始尺寸 / 方块数 / 方块种类）；首页识别为「Box3 地图工程」
+
+### 1.10.0 变更：BoxPlay 授权用你的 Chrome
+- 登录 / 发布确认自动用系统默认浏览器（Chrome）打开授权页，不再用内嵌窗口
+- 登录弹窗保留「用默认浏览器打开授权页」按钮
+
 ## Box3 Studio 1.9.0 · 应用内更新 + boxproject 场景还原
 
 下载后解压即用：**macOS** 解压得到 `Box3 Studio.app`；**Windows** 解压后运行 `Box3 Studio/Box3 Studio.exe`。两端都内嵌 Node / npm / BoxPlay CLI，**不需要安装任何环境**。从 1.9.0 起，更新也可以在应用内完成。

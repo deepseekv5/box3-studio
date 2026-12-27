@@ -1002,6 +1002,20 @@ function renderSide() {
 
   if (!scene) return;
 
+  // 1.10.0：Box3 导入工程（.boxproject）来源信息
+  if (project?.map?.box3Import) {
+    const bm = project.map;
+    sideEl.append(h('div', { class: 'side-section' },
+      h('div', { class: 'title' }, 'Box3 导入来源'),
+      statRow('地图', bm.displayName || scene.name),
+      statRow('地图 ID', bm.mapId || '—'),
+      statRow('原始尺寸', Array.isArray(bm.shape) ? bm.shape.join(' × ') : '—'),
+      statRow('方块数量', (bm.voxels || 0).toLocaleString()),
+      statRow('方块种类', String(bm.distinct || 0)),
+      h('div', { style: { color: 'var(--text-faint)', fontSize: '11px', marginTop: '8px', lineHeight: 1.6 } }, '来源 .boxproject：地形已转为可编辑方块场景；音乐 / 界面 / 天气 / 模型在对应页签查看；这里的编辑会保存到 src/scenes/<id>.scene.json。'),
+    ));
+  }
+
   if (mapMode && mapMeta) {
     // 地图信息
     sideEl.append(h('div', { class: 'side-section' },

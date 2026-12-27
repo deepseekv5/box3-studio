@@ -361,7 +361,7 @@ export const worldView = {
         h('div', { class: 'wv-acc-card' },
           row('授权站点', bp.site || 'https://dao3.fun', true),
           row('BoxPlay CLI', (bp.embedded ? '内嵌 ' : '系统安装 ') + (bp.version ? 'v' + bp.version : ''), true),
-          row('授权方式', '浏览器六位设备验证码', false),
+          row('授权方式', '默认浏览器（Chrome）打开授权页 + 六位设备验证码', false),
         ),
         h('div', { class: 'wv-acc-actions' },
           h('button', { class: 'btn accent', onclick: () => this.startLogin() }, icon('user', 13), h('span', null, '登录 BoxPlay')),
@@ -379,8 +379,8 @@ export const worldView = {
     const codeEl = h('div', { class: 'wv-code' }, '······');
     const urlEl = h('div', { class: 'wv-login-url mono' }, '正在向 BoxPlay 申请设备授权…');
     const msgEl = h('div', { class: 'wv-login-msg' }, '');
-    let stopped = false, timer = null, curUrl = '';
-    const openBtn = h('button', { class: 'btn accent', disabled: true, onclick: () => { if (curUrl) window.open(curUrl, '_blank', 'noopener'); } }, '打开授权页面');
+    let stopped = false, timer = null, curUrl = '', autoOpened = false;
+    const openBtn = h('button', { class: 'btn accent', disabled: true, onclick: () => { if (curUrl) window.open(curUrl, '_blank', 'noopener'); } }, '用默认浏览器打开授权页');
     customModal({
       title: '登录 BoxPlay',
       subtitle: '在 BoxPlay 授权页输入下面的设备验证码，确认授权这台设备',
@@ -388,7 +388,7 @@ export const worldView = {
       body: [
         h('div', { class: 'wv-login-code-wrap' }, codeEl),
         h('div', { class: 'wv-login-steps' },
-          h('span', null, '① 打开授权页'), h('i', null), h('span', null, '② 输入设备验证码'), h('i', null), h('span', null, '③ 在 BoxPlay 确认授权'),
+          h('span', null, '① 默认浏览器打开授权页'), h('i', null), h('span', null, '② 输入设备验证码'), h('i', null), h('span', null, '③ 在 BoxPlay 确认授权'),
         ),
         urlEl, msgEl,
       ],
@@ -407,6 +407,8 @@ export const worldView = {
           if (st.url && st.url !== curUrl) {
             curUrl = st.url; openBtn.disabled = false;
             urlEl.textContent = st.url; urlEl.title = st.url;
+            // 首次拿到授权链接时自动用系统默认浏览器（Chrome）打开，用户在浏览器里登录 BoxPlay 并确认
+            if (!autoOpened) { autoOpened = true; try { window.open(curUrl, '_blank', 'noopener'); } catch { /* 可手动点按钮 */ } }
           }
           if (st.status === 'error') { msgEl.textContent = st.message || '授权失败，请重试'; msgEl.classList.add('err'); }
         };

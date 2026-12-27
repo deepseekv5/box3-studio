@@ -13,7 +13,6 @@ const RES_DIR = path.join(__dirname, 'resources');
 const IS_MAC = process.platform === 'darwin';
 let serverProc = null;
 let mainWin = null;
-let authWin = null;
 let logFd = null;
 let serverPort = 43610;
 
@@ -164,36 +163,8 @@ async function waitServer(port, ms = 20000) {
   return false;
 }
 
-function isBoxPlayUrl(url) {
-  try { return /(^|\.)dao3\.fun$/i.test(new URL(url).hostname); } catch { return false; }
-}
-
-// BoxPlay 授权页：在客户端内的独立窗口打开（内嵌授权，不走外部浏览器）
-function openAuthWindow(url) {
-  if (authWin && !authWin.isDestroyed()) {
-    authWin.loadURL(url);
-    authWin.show();
-    authWin.focus();
-    return;
-  }
-  authWin = new BrowserWindow({
-    width: 560, height: 760, minWidth: 420, minHeight: 560,
-    parent: mainWin || undefined,
-    title: 'BoxPlay 账号授权',
-    backgroundColor: '#0b0d12',
-    autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, spellcheck: false },
-  });
-  authWin.setMenuBarVisibility(false);
-  authWin.on('closed', () => { authWin = null; });
-  authWin.webContents.setWindowOpenHandler(({ url: u }) => {
-    if (isBoxPlayUrl(u)) { authWin.loadURL(u); return { action: 'deny' }; }
-    if (/^https?:\/\//i.test(u)) shell.openExternal(u).catch(() => {});
-    return { action: 'deny' };
-  });
-  authWin.loadURL(url);
-}
-
+// 1.10.0：所有外部链接（含 BoxPlay 登授权页 / 发布确认页）统一用系统默认浏览器打开（macOS 上即用户默认的 Chrome）
+// 不再使用内嵌授权窗口，避免账号登录被内嵌 WebView 拦截或无法使用浏览器里已登录的账号
 async function createWindow() {
   serverPort = await pickPort();
   startServer(serverPort);
@@ -222,15 +193,13 @@ async function createWindow() {
   win.once('ready-to-show', () => { win.show(); });
   win.on('closed', () => { if (mainWin === win) mainWin = null; });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isBoxPlayUrl(url)) { openAuthWindow(url); return { action: 'deny' }; }
     if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch(() => {});
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith(`http://127.0.0.1:${serverPort}`)) {
       e.preventDefault();
-      if (isBoxPlayUrl(url)) openAuthWindow(url);
-      else if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch(() => {});
+      if (/^https?:\/\//i.test(url)) shell.openExternal(url).catch(() => {});
     }
   });
   win.loadURL(`http://127.0.0.1:${serverPort}/`);

@@ -2,6 +2,27 @@
 
 所有重要改动都记录在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## v1.10.0 — 2026-12-27 · Box3 导入工程全量解析 + 默认浏览器授权
+
+### 新增 · .boxproject / Box3 导入工程全量解析
+- 项目识别：`src/scene/index.json` + `src/scene/maps/` → projectSummary `map.box3Import`，标题取地图名，统计体素（620,739）/ 方块种类（84）/ 尺寸（256×64×256）；首页显示「Box3 地图工程」
+- 打开工程显示全部地图页签：搭建 / 脚本 / 模型 / 音乐 / 界面 / 天气
+- 音乐：`media.json` + `src/assets.ts` → 38 首音频（原名 + `box3_audio_N` + imported-media 哈希文件直链，可播放/上一首/下一首/循环）；`presentation.sounds` → 事件音效槽（跳跃 / 二段跳 / 落地 / 入水 / 游泳 / 出水，含 gain / pitch / 半径）
+- 界面：`presentation.nodes` → 神岛 uiTree 结构（文本 / 图片 / 容器、位置尺寸锚点、背景透明度、z、可见性），HUD 预览支持 Box3 图片素材（`box3_image_N` → imported-media）
+- 天气：`config.environment` + `presentation.weather` → 雾 / 天空光照 / 时间 / 视距 / 雨 / 雪 实时 3D 预览；修改自动写回 `src/scene/maps/<id>/config.json` 与 `presentation.json`（POST `/api/projects/:id/box3-map/weather`）
+- 模型：`models.json` / `config/boxplay-voxa.json` / `placements.json` 摆件索引
+- 搭建器侧栏新增「Box3 导入来源」：地图名 / 地图 ID / 原始尺寸 / 方块数量 / 方块种类
+- 预览运行：`dev` 缺 dist 自动 `npm run build`；发布继续走 BoxPlay upload
+
+### 变更 · BoxPlay 授权与发布确认改用系统默认浏览器
+- Electron 主进程不再使用内嵌授权窗口，所有外部链接（BoxPlay 登录授权页 / 发布确认页 / 官网）一律 `shell.openExternal` 用系统默认浏览器（Chrome）打开
+- 登录弹窗拿到授权链接后自动弹出浏览器并保留「用默认浏览器打开授权页」按钮；发布确认页同样自动在浏览器打开
+
+### 修复
+- Box3 导入工程的音乐 / 界面 / 天气 / 模型页签此前完全隐藏 → 现在与神岛地图一致展示
+- 修复 `renderUiHud` 图片只认 `public/images/<file>` 的问题，支持素材自带 URL 与 key 查表
+- 修复发布对话框把 Box3 导入工程误判为神岛地图（会走静态打包）的问题
+
 ## v1.9.0 — 2026-12-27 · 应用内更新 + .boxproject 场景还原
 
 ### 新增 · 应用内更新（macOS + Windows）

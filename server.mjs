@@ -20,7 +20,7 @@ const CONFIG_DIR = path.join(HOME, '.box3-studio');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 const PUBLISH_DIR = path.join(CONFIG_DIR, 'publishes');
 const PUBLISH_FILE = path.join(CONFIG_DIR, 'publishes.json');
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.10.0';
 const REPO_URL = 'https://github.com/deepseekv5/box3-studio';
 const SITE_URL = 'https://deepseekv5.github.io/box3-studio/';
 const DEFAULT_WORKSPACE = process.env.BOX3_STUDIO_WORKSPACE || path.join(HOME, 'Documents', 'Box3Projects');
@@ -192,6 +192,27 @@ function projectSummary(p) {
       };
     }
   } catch { /* 普通 Box3 项目 */ }
+  // 1.10.0：Box3 导入工程（.boxproject → src/scene/index.json + maps/<id>/{terrain,config,presentation,media}.json）
+  if (kind !== 'map') {
+    try {
+      const bidx = box3ImportIndex(p.path);
+      if (bidx) {
+        const mid = box3EntryMapId(bidx);
+        const mm = bidx.maps.find((x) => String(x.id || x.mapId) === mid) || bidx.maps[0];
+        const tfile = path.join(p.path, 'src', 'scene', 'maps', mid, 'terrain.json');
+        const terrain = readJsonAbs(tfile);
+        const st = box3TerrainStats(terrain);
+        let mtime = 0; try { mtime = fs.statSync(tfile).mtimeMs || 0; } catch { /* ignore */ }
+        if (mm && mm.name) title = mm.name;
+        map = {
+          box3Import: true, displayName: (mm && mm.name) || title, mapId: mid,
+          voxels: st.voxels, distinct: st.distinct, shape: st.shape,
+          scenes: bidx.maps.map((x) => String(x.id || x.mapId)),
+          importedAt: p.addedAt || 0, updatedAt: mtime, exportTime: '', lastPublish: null,
+        };
+      }
+    } catch { /* ignore */ }
+  }
   const pid = hashId(p.path);
   const coverFile = path.join(p.path, 'map', 'cover.png');
   let cover = null;
@@ -378,7 +399,268 @@ function readJsonRel(projectPath, rel, fallback = null) {
 }
 
 /** 神岛地图工程资源摘要：音乐 / 图片 / 模型 / 界面树 / 环境（天气） */
+/* ----------------------- 1.10.0：Box3 导入工程（.boxproject）全量解析 ----------------------- */
+function readJsonAbs(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } }
+/** 读取 src/scene/index.json：BoxPlay CLI `import .boxproject` 产出的 Box3 场景工程 */
+function box3ImportIndex(projectPath) {
+  const idx = readJsonAbs(path.join(projectPath, 'src', 'scene', 'index.json'));
+  if (!idx || !Array.isArray(idx.maps)) return null;
+  const maps = idx.maps.filter((m) => m && (m.id || m.mapId));
+  if (!maps.length) return null;
+  if (!fs.existsSync(path.join(projectPath, 'src', 'scene', 'maps'))) return null;
+  return { entry: String(idx.entry || maps[0].id || maps[0].mapId), maps };
+}
+function box3EntryMapId(idx) {
+  const ids = idx.maps.map((m) => String(m.id || m.mapId));
+  const e = String(idx.entry || '');
+  return ids.includes(e) ? e : ids[0];
+}
+function box3TerrainStats(terrain) {
+  const out = { voxels: 0, distinct: 0, shape: null };
+  if (!terrain || !Array.isArray(terrain.palette)) return out;
+  const palette = terrain.palette, patterns = Array.isArray(terrain.patterns) ? terrain.patterns : [], chunks = Array.isArray(terrain.chunks) ? terrain.chunks : [];
+  if (Array.isArray(terrain.shape) && terrain.shape.length === 3) out.shape = terrain.shape.map(Number);
+  const names = new Set();
+  for (const ch of chunks) {
+    if (!Array.isArray(ch) || ch.length < 4) continue;
+    const pat = patterns[Number(ch[3]) | 0];
+    if (!Array.isArray(pat)) continue;
+    for (let i = 0; i + 6 < pat.length; i += 7) {
+      const w = pat[i + 3], h = pat[i + 4], d = pat[i + 5], v = pat[i + 6] | 0;
+      const block = palette[v >> 2];
+      if (!block || block === 'air' || w <= 0 || h <= 0 || d <= 0) continue;
+      out.voxels += w * h * d;
+      names.add(block);
+    }
+  }
+  out.distinct = names.size;
+  return out;
+}
+/** 解析 src/assets.ts 里的 BoxPlay 素材 key → imported-media 哈希文件映射 */
+function parseBox3AssetsMap(projectPath) {
+  const map = {};
+  try {
+    const txt = fs.readFileSync(path.join(projectPath, 'src', 'assets.ts'), 'utf8');
+    const re = /"(box3_[a-z]+_\d+)"\s*:\s*\{[^}]*?imported-media\/([^"']+)"/g;
+    let m;
+    while ((m = re.exec(txt))) map[m[1]] = { rel: 'src/imported-media/' + m[2], file: m[2] };
+  } catch { /* 没有 assets.ts 时按目录名兜底 */ }
+  return map;
+}
+function arrToRgb(a, fallback) {
+  if (Array.isArray(a) && a.length >= 3) {
+    const mx = Math.max(Number(a[0]) || 0, Number(a[1]) || 0, Number(a[2]) || 0);
+    if (mx > 0) { const s = mx <= 1 ? 1 : 255; return { r: (Number(a[0]) || 0) / s, g: (Number(a[1]) || 0) / s, b: (Number(a[2]) || 0) / s }; }
+  }
+  return fallback;
+}
+function hexToRgbObj(hex, fallback) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return fallback;
+  return { r: parseInt(m[1].slice(0, 2), 16) / 255, g: parseInt(m[1].slice(2, 4), 16) / 255, b: parseInt(m[1].slice(4, 6), 16) / 255 };
+}
+function rgbToHex(c) {
+  const f = (v) => Math.round(Math.max(0, Math.min(1, Number(v) || 0)) * 255).toString(16).padStart(2, '0');
+  return '#' + f(c?.r) + f(c?.g) + f(c?.b);
+}
+/** Box3 config.environment + presentation.weather → 神岛风格 environment（供天气面板实时预览） */
+function box3EnvToGodao(env = {}, weather = {}, cfg = {}) {
+  const e = env || {}, w = weather || {};
+  const white = { r: 1, g: 1, b: 1 };
+  const sky = e.skyLight || {};
+  const wr = w.rain || {}, ws = w.snow || {};
+  const rv = Array.isArray(wr.velocity) ? wr.velocity : [0, -9, 0];
+  const sv = Array.isArray(ws.velocity) ? ws.velocity : [0, -0.25, 0];
+  const rsz = Array.isArray(wr.size) ? wr.size : [0.5, 0.5];
+  const ssz = Array.isArray(ws.size) ? ws.size : [0.5, 0.1];
+  return {
+    fog: {
+      fogColor: hexToRgbObj(e.fog?.tint, { r: 0.8, g: 0.72, b: 0.72 }),
+      fogDensity: Number(e.fog?.density) || 0,
+      fogStartDistance: Number(e.fog?.start) || 0,
+      maxFog: Number(e.fog?.max) || 0.5,
+      fogHeightFalloff: Number(e.fog?.falloff) || 0,
+      fogHeightOffset: Number(e.fog?.height) || 0,
+    },
+    rain: {
+      color: arrToRgb(wr.color, white),
+      density: Number(wr.density) || 0,
+      speed: Math.max(0.1, Math.abs(Number(rv[1]) || 9)),
+      size: { w: Number(rsz[0]) || 0.5, h: Number(rsz[1]) || 0.5 },
+      interference: 0,
+      direction: { x: Number(rv[0]) || 0, y: Math.max(0.1, Math.abs(Number(rv[1]) || 9)), z: Number(rv[2]) || 0 },
+    },
+    snow: {
+      color: arrToRgb(ws.color, white),
+      density: Number(ws.density) || 0,
+      fallSpeed: Math.max(0.05, Math.abs(Number(sv[1]) || 0.25)),
+      spinSpeed: Number(ws.spin) || 0,
+      size: { w: Number(ssz[0]) || 0.5, h: Number(ssz[1]) || 0.1 },
+    },
+    sky: {
+      skyTop: arrToRgb(sky.skyTop, { r: 0.35, g: 0.55, b: 0.85 }),
+      skyFront: arrToRgb(sky.skyFront, { r: 0.6, g: 0.75, b: 0.9 }),
+      sunColor: arrToRgb(e.sunColor, { r: 1, g: 0.95, b: 0.8 }),
+      globalLight: Number(e.globalLight) || 0,
+      gamma: Number(e.gamma) || 1,
+      sunPhase: Number(e.timeOfDay) || 0,
+      lunarPhase: 0,
+      skyType: e.lightMode === 'natural' ? 0 : 1,
+    },
+    drawDistance: Number(cfg.range) || 512,
+  };
+}
+/** 天气面板编辑后的神岛风格 environment → 写回 Box3 config.environment / presentation.weather */
+function godaoEnvToBox3(prevEnv, prevWeather, g) {
+  const env = JSON.parse(JSON.stringify(prevEnv || {}));
+  const w = JSON.parse(JSON.stringify(prevWeather || {}));
+  if (g?.fog) {
+    env.fog = {
+      ...(env.fog || {}),
+      tint: rgbToHex(g.fog.fogColor), start: Number(g.fog.fogStartDistance) || 0, height: Number(g.fog.fogHeightOffset) || 0,
+      falloff: Number(g.fog.fogHeightFalloff) || 0, density: Number(g.fog.fogDensity) || 0, max: Number(g.fog.maxFog) || 0.5,
+    };
+  }
+  if (g?.sky) {
+    const sky = g.sky;
+    env.skyLight = { ...(env.skyLight || {}), skyTop: [sky.skyTop?.r || 0, sky.skyTop?.g || 0, sky.skyTop?.b || 0], skyFront: [sky.skyFront?.r || 0, sky.skyFront?.g || 0, sky.skyFront?.b || 0] };
+    env.sunColor = [sky.sunColor?.r || 0, sky.sunColor?.g || 0, sky.sunColor?.b || 0];
+    env.gamma = Number(sky.gamma) || 1; env.globalLight = Number(sky.globalLight) || 0;
+    env.timeOfDay = Math.max(0, Math.min(1, Number(sky.sunPhase) || 0));
+    env.lightMode = Number(sky.skyType) === 0 ? 'natural' : (env.lightMode || 'natural');
+  }
+  if (g?.rain) {
+    w.rain = {
+      ...(w.rain || {}), density: Number(g.rain.density) || 0,
+      size: [Number(g.rain.size?.w) || 0.5, Number(g.rain.size?.h) || 0.5],
+      color: [g.rain.color?.r || 1, g.rain.color?.g || 1, g.rain.color?.b || 1, 1],
+      velocity: [Number(g.rain.direction?.x) || 0, -Math.max(0.1, Math.abs(Number(g.rain.direction?.y) || 9)), Number(g.rain.direction?.z) || 0],
+    };
+  }
+  if (g?.snow) {
+    w.snow = {
+      ...(w.snow || {}), density: Number(g.snow.density) || 0,
+      size: [Number(g.snow.size?.w) || 0.5, Number(g.snow.size?.h) || 0.1],
+      color: [g.snow.color?.r || 1, g.snow.color?.g || 1, g.snow.color?.b || 1, 1],
+      spin: Number(g.snow.spinSpeed) || 0,
+      velocity: [0, -Math.max(0.05, Math.abs(Number(g.snow.fallSpeed) || 0.25)), 0],
+    };
+  }
+  return { environment: env, weather: w };
+}
+/** Box3 presentation.nodes → 神岛 uiTree 结构（界面面板可直接预览） */
+function box3NodesToGodaoUi(nodes) {
+  if (!Array.isArray(nodes) || !nodes.length) return null;
+  const out = {};
+  let seq = 1;
+  out['0'] = { id: '0', name: 'HUD 根节点', type: 0, parentId: null, childrenIds: [], value: { type: 'screen', data: { enable: true, layout: { type: 'free' }, data: {} } } };
+  const conv = (n, parentId) => {
+    const id = String(seq++);
+    const childrenIds = [];
+    const t = n && n.text && typeof n.text === 'object' ? n.text : null;
+    const img = n && n.image && typeof n.image === 'object' ? n.image : null;
+    const bg = Array.isArray(n.background) ? n.background : [0, 0, 0];
+    const d = {
+      type: t ? 'text' : img ? 'image' : 'box',
+      visible: n.visible !== false,
+      position: n.position || { offset: [0, 0], ratio: [0, 0] },
+      size: n.size || { offset: [100, 100], ratio: [0, 0] },
+      anchor: Array.isArray(n.anchor) ? n.anchor : [0, 0],
+      zIndex: Number(n.z) || 0,
+      backgroundColor: [Number(bg[0]) || 0, Number(bg[1]) || 0, Number(bg[2]) || 0],
+      backgroundOpacity: n.backgroundOpacity ?? n.opacity ?? (Number(bg[3]) || 0),
+    };
+    if (t) {
+      d.textContent = t.value == null ? '' : String(t.value);
+      d.textFontSize = Number(t.size) || 18;
+      d.textLineHeight = 1.2;
+      d.textXAlignment = Number(t.align) || 0;
+      d.textYAlignment = Number(t.vertical) || 0;
+      d.autoWordWrap = !!t.wrap;
+      d.autoResize = 0;
+      if (Array.isArray(t.color)) d.textColor = t.color.slice(0, 3);
+      if (t.opacity != null) d.textOpacity = Number(t.opacity);
+    }
+    if (img) {
+      d.image = String(img.key || img.value || '');
+      d.imageDisplayMode = Number(img.fit) || 0;
+      d.imageOpacity = img.opacity == null ? 1 : Number(img.opacity);
+    }
+    const node = {
+      id, name: n.name || (t ? (t.value ? String(t.value).slice(0, 24) : '文本') : img ? '图片' : '容器'),
+      type: 1, parentId, childrenIds, value: { type: 'element', data: { type: d.type, data: d } },
+    };
+    out[id] = node;
+    for (const c of Array.isArray(n.children) ? n.children : []) childrenIds.push(conv(c, id));
+    return id;
+  };
+  for (const n of nodes) out['0'].childrenIds.push(conv(n, '0'));
+  return { tree: out, count: seq - 1 };
+}
+/** Box3 导入工程的完整资产（音乐 / 图片 / 模型 / 界面 / 天气 / 音效），对齐 /map/assets 返回结构 */
+function box3ImportAssets(projectPath, idx) {
+  const mapId = box3EntryMapId(idx);
+  const mdir = path.join(projectPath, 'src', 'scene', 'maps', mapId);
+  const pid = hashId(projectPath);
+  const mediaDoc = readJsonAbs(path.join(mdir, 'media.json')) || {};
+  const mediaMap = mediaDoc && typeof mediaDoc.media === 'object' && mediaDoc.media ? mediaDoc.media : (mediaDoc && typeof mediaDoc === 'object' ? mediaDoc : {});
+  const keyTo = parseBox3AssetsMap(projectPath);
+  const urlOf = (rel) => `/api/projects/${pid}/asset/` + rel.split('/').map(encodeURIComponent).join('/');
+  const audios = [], pictures = [], keyName = {};
+  for (const [orig, key] of Object.entries(mediaMap)) {
+    if (typeof key !== 'string') continue;
+    const target = keyTo[key];
+    const rel = target ? target.rel : '';
+    const abs = rel ? path.join(projectPath, rel) : '';
+    const exists = !!abs && fs.existsSync(abs) && fs.statSync(abs).isFile();
+    const size = exists ? fs.statSync(abs).size : 0;
+    const url = exists ? urlOf(rel) : '';
+    if (/\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(orig) || /^box3_audio_/.test(key)) {
+      const label = orig.replace(/^audio\//, '');
+      audios.push({ file: label, label, key, exists, size, updateAt: 0, url });
+      keyName[key] = label;
+    } else {
+      pictures.push({ file: orig.split('/').pop() || orig, key, exists, url });
+    }
+  }
+  audios.sort((a, b) => a.label.localeCompare(b.label, 'zh-Hans-CN'));
+  const cfg = readJsonAbs(path.join(mdir, 'config.json')) || {};
+  const pres = readJsonAbs(path.join(mdir, 'presentation.json')) || {};
+  const plDoc = readJsonAbs(path.join(mdir, 'placements.json'));
+  let placements = [];
+  if (Array.isArray(plDoc)) placements = plDoc;
+  else if (plDoc && typeof plDoc === 'object') placements = Array.isArray(plDoc.placements) ? plDoc.placements : Object.values(plDoc.placements && typeof plDoc.placements === 'object' ? plDoc.placements : plDoc).filter((x) => x && typeof x === 'object');
+  const modelsDoc = readJsonAbs(path.join(projectPath, 'src', 'scene', 'models.json')) || {};
+  const voxaCfg = readJsonAbs(path.join(projectPath, 'config', 'boxplay-voxa.json')) || {};
+  const modelNames = new Set();
+  const addNames = (obj) => { if (obj && typeof obj === 'object') for (const k of Object.keys(obj)) modelNames.add(k); };
+  addNames(modelsDoc.models && typeof modelsDoc.models === 'object' ? modelsDoc.models : modelsDoc);
+  addNames(voxaCfg.models);
+  for (const p of placements) { if (p && (p.model || p.modelId || p.mesh)) modelNames.add(String(p.model || p.modelId || p.mesh)); }
+  const models = [...modelNames].map((name) => ({ name, files: [], gltf: null, bounds: null, version: null, size: 0, box3: true }));
+  const ui = box3NodesToGodaoUi(pres.nodes);
+  const ambientSound = {};
+  for (const [ev, s] of Object.entries(pres.sounds || {})) {
+    if (!s || typeof s !== 'object') continue;
+    ambientSound[ev] = { sample: keyName[s.key] || '', gain: s.gain ?? 1, pitch: s.rate ?? 1, radius: s.radius ?? null };
+  }
+  return {
+    box3Import: true, mapId, source: 'box3-import',
+    audios, pictures, models,
+    entities: [], entitiesCount: 0, entitiesSource: '',
+    uiTree: ui ? ui.tree : null, uiTreeCount: ui ? ui.count : 0,
+    environment: box3EnvToGodao(cfg.environment, pres.weather, cfg),
+    ambientSound,
+    hasMap: false,
+    placementsCount: placements.length,
+    box3Raw: { environment: cfg.environment || {}, weather: pres.weather || {} },
+    box3Config: { spawn: cfg.spawn || null, range: cfg.range, cameraFov: cfg.cameraFov, cameraDistance: cfg.cameraDistance, timeOfDay: cfg.environment?.timeOfDay ?? null, mediaCount: audios.length + pictures.length, soundsCount: Object.keys(pres.sounds || {}).length, nodesCount: Array.isArray(pres.nodes) ? pres.nodes.length : 0 },
+  };
+}
+
 function scanMapAssets(projectPath) {
+  const b3idx = (!fs.existsSync(path.join(projectPath, 'map', 'meta.json'))) ? box3ImportIndex(projectPath) : null;
+  if (b3idx) { try { return box3ImportAssets(projectPath, b3idx); } catch { /* 退回空结构 */ } }
   const audiosDir = path.join(projectPath, 'public', 'audios');
   const imagesDir = path.join(projectPath, 'public', 'images');
   const modelsDir = path.join(projectPath, 'public', 'models');
@@ -2271,6 +2553,23 @@ const server = http.createServer(async (req, res) => {
       /* ---------- 神岛地图资源（音乐 / 界面 / 天气 / 模型） ---------- */
       if (req.method === 'GET' && sub === '/map/assets') {
         return ok(res, scanMapAssets(project.path));
+      }
+      /* 1.10.0：天气面板编辑写回 Box3 导入工程的 config.json / presentation.json */
+      if (req.method === 'POST' && sub === '/box3-map/weather') {
+        const idx = box3ImportIndex(project.path);
+        if (!idx) return fail(res, 400, '这不是 Box3 导入工程');
+        const b = await readBody(req);
+        const mid = box3EntryMapId(idx);
+        const mdir = path.join(project.path, 'src', 'scene', 'maps', mid);
+        const cfgFile = path.join(mdir, 'config.json'), presFile = path.join(mdir, 'presentation.json');
+        const cfg = readJsonAbs(cfgFile) || {}, pres = readJsonAbs(presFile) || {};
+        const next = godaoEnvToBox3(cfg.environment, pres.weather, b && b.env ? b.env : {});
+        cfg.environment = next.environment; pres.weather = next.weather;
+        try {
+          fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
+          fs.writeFileSync(presFile, JSON.stringify(pres));
+        } catch (e) { return fail(res, 500, '写入失败：' + ((e && e.message) || e)); }
+        return ok(res, { ok: true, environment: next.environment, weather: next.weather });
       }
       if (req.method === 'GET' && sub === '/cover') {
         const f = path.join(project.path, 'map', 'cover.png');

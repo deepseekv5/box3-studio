@@ -28,6 +28,8 @@ const $ = (id) => document.getElementById(id);
 const VIEW_LABEL = { home: '项目', world: '世界', builder: '方块搭建', code: '脚本', voxa: '模型', audio: '音乐', ui: '界面', weather: '天气' };
 const ALL_VIEWS = ['builder', 'code', 'voxa', 'mapmodels', 'audio', 'ui', 'weather'];
 const isMapProject = () => state.project?.kind === 'map';
+// 地图资源面板（音乐 / 界面 / 天气 / 模型 + 搭建器）：神岛地图导出包 或 Box3 导入工程（.boxproject）
+const hasMapPanels = () => state.project?.kind === 'map' || !!state.project?.map?.box3Import;
 
 const callbacks = {
   onScenesChanged: (scenes) => { if (state.projectData) state.projectData.scenes = scenes; },
@@ -218,7 +220,7 @@ function boxplayCtx() {
 function showBoxplay(tab) {
   if (state.view === 'builder' && builder.isVisible()) builder.flush && builder.flush();
   if (state.view === 'builder') builder.hide();
-  if (state.view === 'voxa') { if (isMapProject()) mapModelsView.hide(); else voxaView.hide(); }
+  if (state.view === 'voxa') { if (hasMapPanels()) mapModelsView.hide(); else voxaView.hide(); }
   if (state.view === 'audio') audioView.hide();
   if (state.view === 'ui') uiView.hide();
   if (state.view === 'weather') weatherView.hide();
@@ -444,7 +446,7 @@ function renderProjectList() {
   let idx = 0;
   for (const p of projects) {
     idx++;
-    const isMap = p.kind === 'map';
+    const isMap = p.kind === 'map' || !!p.map?.box3Import;
     const stats = isMap
       ? [
           { n: (p.map?.voxels || 0).toLocaleString(), l: '体素' },
@@ -461,7 +463,7 @@ function renderProjectList() {
       h('div', { class: 'hm-row-main' },
         h('div', { class: 'hm-row-title' },
           h('b', null, p.title || p.name),
-          h('span', { class: 'hm-kind' }, isMap ? '神岛地图' : (p.isBox3 ? 'Box3 工程' : '文件夹')),
+          h('span', { class: 'hm-kind' }, p.kind === 'map' ? '神岛地图' : p.map?.box3Import ? 'Box3 地图工程' : (p.isBox3 ? 'Box3 工程' : '文件夹')),
         ),
         h('div', { class: 'hm-row-path mono', title: p.path }, p.path),
       ),
@@ -544,8 +546,9 @@ async function openProject(id) {
     state.project = data.project;
     state.projectData = data;
     const mapKind = data.project.kind === 'map';
-    openBootTitle(data.project.title || data.project.name || (mapKind ? '地图' : '项目'));
-    openBootStage(24, mapKind ? '正在载入地图工程…' : '正在装配编辑器…');
+    const mapRes = mapKind || !!data.project.map?.box3Import;
+    openBootTitle(data.project.title || data.project.name || (mapRes ? '地图' : '项目'));
+    openBootStage(24, mapRes ? '正在载入地图工程…' : '正在装配编辑器…');
     $('view-home').classList.add('hidden');
     $('view-world').classList.add('hidden');
     $('view-tabs').classList.remove('hidden');
@@ -559,7 +562,7 @@ async function openProject(id) {
     $('btn-publish-txt').textContent = '发布';
     $('btn-publish').title = mapKind ? '把地图（内核 / 体素 / 模型 / 音乐 / 界面 / 天气）打包经内嵌 BoxPlay CLI 上传发布到 BoxPlay' : 'boxplay upload dist 发布到 BoxPlay';
     $('btn-publish-use').setAttribute('href', mapKind ? '#i-send' : '#i-upload');
-    document.querySelectorAll('.vtab.map-only').forEach((b) => b.classList.toggle('hidden', !mapKind));
+    document.querySelectorAll('.vtab.map-only').forEach((b) => b.classList.toggle('hidden', !mapRes));
     const chip = $('proj-chip');
     chip.classList.remove('hidden');
     clear(chip);
@@ -568,11 +571,14 @@ async function openProject(id) {
     await builder.mount(data, callbacks);
     openBootStage(48, '正在挂载代码与面板…');
     await codeView.mount(data);
-    if (mapKind) {
+    if (mapRes) {
       openBootStage(68, '正在载入地图资源…');
       await Promise.all([mapModelsView.mount(data), audioView.mount(data), uiView.mount(data), weatherView.mount(data)]);
-      openBootStage(88, '正在准备运行内核…');
-      runtimeView.prepare(data, builder.runtime()).catch((e) => console.warn('[runtime] prepare', e));
+      runtimeView.reset();
+      if (mapKind) {
+        openBootStage(88, '正在准备运行内核…');
+        runtimeView.prepare(data, builder.runtime()).catch((e) => console.warn('[runtime] prepare', e));
+      }
     } else {
       runtimeView.reset();
       await voxaView.mount(data, callbacks);
@@ -594,7 +600,7 @@ function showView(view) {
   if (prev === view) return;
   if (prev === 'builder' && builder.isVisible()) builder.flush && builder.flush();
   if (prev === 'builder') builder.hide();
-  if (prev === 'voxa') { if (isMapProject()) mapModelsView.hide(); else voxaView.hide(); }
+  if (prev === 'voxa') { if (hasMapPanels()) mapModelsView.hide(); else voxaView.hide(); }
   if (prev === 'audio') audioView.hide();
   if (prev === 'ui') uiView.hide();
   if (prev === 'weather') weatherView.hide();
@@ -607,7 +613,7 @@ function showView(view) {
   if (view === 'builder') { $('view-builder').classList.remove('hidden'); builder.show(); }
   else if (view === 'code') { $('view-code').classList.remove('hidden'); codeView.show(); }
   else if (view === 'voxa') {
-    if (isMapProject()) { $('view-mapmodels').classList.remove('hidden'); mapModelsView.show(); }
+    if (hasMapPanels()) { $('view-mapmodels').classList.remove('hidden'); mapModelsView.show(); }
     else { $('view-voxa').classList.remove('hidden'); voxaView.show(); }
   }
   else if (view === 'audio') { $('view-audio').classList.remove('hidden'); audioView.show(); }
@@ -655,7 +661,7 @@ function actionLabel(a) {
 /* ------------------------------ 发布到 BoxPlay ------------------------------ */
 function openPublishDialog() {
   if (!state.project) return;
-  const isMap = !!state.projectData?.project?.map || !!state.project.map;
+  const isMap = state.project?.kind === 'map';
   const curVer = state.projectData?.project?.map?.lastPublish?.version || state.project.map?.lastPublish?.version || '1.0.0';
   const verIn = h('input', { class: 'input mono', value: curVer, placeholder: '1.0.0', autocomplete: 'off' });
   const notesIn = h('textarea', { class: 'input', rows: 3, placeholder: '这次更新了什么？（会作为 BoxPlay 更新说明）' });

@@ -73,13 +73,14 @@ export const audioView = {
     const list = this.tracks.map((t, i) => ({ t, i })).filter(({ t }) => !q || t.file.toLowerCase().includes(q));
     if (!list.length) { listEl.append(h('div', { class: 'mp-empty' }, '没有匹配的音乐')); return; }
     for (const { t, i } of list) {
-      const name = t.file.replace(/\.[^.]+$/, '');
+      const name = String(t.label || t.file).replace(/\.[^.]+$/, '');
       listEl.append(h('button', {
         class: 'mp-track' + (i === this.current ? ' active' : '') + (t.exists ? '' : ' missing'),
+        title: t.key ? `${t.label || t.file} · ${t.key}` : (t.label || t.file),
         onclick: () => this.play(i),
       },
         h('span', { class: 'mp-ico' }, icon('play', 11)),
-        h('span', { class: 'mp-track-text' }, h('b', null, name), h('small', null, `${t.exists ? fmtSize(t.size) : '文件缺失'}`)),
+        h('span', { class: 'mp-track-text' }, h('b', null, name), h('small', null, `${t.exists ? fmtSize(t.size) : '文件缺失'}${t.key ? ' · ' + t.key : ''}`)),
       ));
     }
   },
@@ -95,8 +96,8 @@ export const audioView = {
         h('div', { class: 'mp-bars' }, ...[0, 1, 2, 3, 4, 5, 6].map((i) => h('i', { style: { animationDelay: (i * 0.11) + 's' } }))),
       ),
       h('div', { class: 'mp-player-meta' },
-        h('div', { class: 'mp-player-name' }, t ? t.file.replace(/\.[^.]+$/, '') : '选择左侧音乐开始播放'),
-        h('div', { class: 'mp-player-sub' }, t ? `${t.file} · ${fmtSize(t.size)}${t.exists ? '' : ' · 导出包内缺少该文件'}` : '共 ' + this.tracks.length + ' 首 · 支持 上一首 / 下一首'),
+        h('div', { class: 'mp-player-name' }, t ? String(t.label || t.file).replace(/\.[^.]+$/, '') : '选择左侧音乐开始播放'),
+        h('div', { class: 'mp-player-sub' }, t ? `${t.label || t.file}${t.key ? ' · ' + t.key : ''} · ${fmtSize(t.size)}${t.exists ? '' : ' · 缺少该文件'}` : '共 ' + this.tracks.length + ' 首 · 支持 上一首 / 下一首'),
       ),
       h('div', { class: 'mp-player-ctrl' },
         h('button', { class: 'icon-btn', title: '上一首', onclick: () => this.step(-1) }, icon('chevron-right', 13, 'rotate-180')),
@@ -110,7 +111,7 @@ export const audioView = {
 
     // 环境音效（ambientSound）
     const amb = this.assets?.ambientSound || {};
-    const labels = { ambient: '环境底噪', breakVoxel: '破坏方块', placeVoxel: '放置方块', playerJoin: '玩家加入', playerLeave: '玩家离开' };
+    const labels = { ambient: '环境底噪', breakVoxel: '破坏方块', placeVoxel: '放置方块', playerJoin: '玩家加入', playerLeave: '玩家离开', jump: '跳跃', doubleJump: '二段跳', land: '落地', enterWater: '入水', swim: '游泳', leaveWater: '出水' };
     const slots = Object.entries(amb).filter(([, v]) => v && typeof v === 'object');
     const ambGrid = h('div', { class: 'mp-amb-grid' });
     for (const [key, v] of slots) {
@@ -121,7 +122,7 @@ export const audioView = {
       },
         h('div', { class: 'mp-amb-name' }, labels[key] || key),
         h('div', { class: 'mp-amb-sub' }, sample || '未绑定音效'),
-        h('div', { class: 'mp-amb-num' }, `gain ${v.gain ?? 1} · pitch ${v.pitch ?? 1}`),
+        h('div', { class: 'mp-amb-num' }, `gain ${v.gain ?? 1} · pitch ${v.pitch ?? 1}${v.radius != null ? ` · 半径 ${v.radius}` : ''}`),
       ));
     }
     st.append(h('div', { class: 'mp-section-title' }, '环境音效', h('small', null, 'config/ambientSound.json')),
@@ -129,7 +130,7 @@ export const audioView = {
 
     if (t && t.exists) {
       const a = document.getElementById('mp-audio-el');
-      a.src = assetUrl(this.pid, `public/audios/${t.file}`);
+      a.src = t.url || assetUrl(this.pid, `public/audios/${t.file}`);
       a.play().catch(() => {});
     }
   },
@@ -159,10 +160,11 @@ export const audioView = {
   },
   playSample(file) {
     if (!file) return;
-    const amb = this.assets?.audios?.find((x) => x.file === file);
+    const key = String(file);
+    const amb = this.assets?.audios?.find((x) => x.file === key || x.label === key || x.key === key);
     if (!amb || !amb.exists) { toast('音效文件不存在：' + file, 'err'); return; }
     if (!this.ambientEl) { this.ambientEl = new Audio(); }
-    this.ambientEl.src = assetUrl(this.pid, `public/audios/${file}`);
+    this.ambientEl.src = amb.url || assetUrl(this.pid, `public/audios/${amb.file}`);
     this.ambientEl.play().catch(() => {});
   },
 };
@@ -229,7 +231,7 @@ export const uiView = {
 
   renderTree(listEl) {
     clear(listEl);
-    if (!this.flat.length) { listEl.append(h('div', { class: 'mp-empty' }, '该工程没有 uiTree.json')); return; }
+    if (!this.flat.length) { listEl.append(h('div', { class: 'mp-empty' }, this.assets?.box3Import ? '该地图没有自定义界面节点（presentation.nodes 为空）' : '该工程没有 uiTree.json')); return; }
     const q = this.query;
     for (const item of this.flat) {
       const n = item.node;
@@ -307,7 +309,7 @@ export const uiView = {
       const grid = h('div', { class: 'mp-pics' });
       for (const p of this.pictures) {
         if (!p.exists) continue;
-        const url = assetUrl(this.pid, `public/images/${p.file}`);
+        const url = p.url || assetUrl(this.pid, `public/images/${p.file}`);
         grid.append(h('button', { class: 'mp-pic', title: p.file, onclick: () => this.openLightbox(url, p.file) },
           h('div', { class: 'mp-pic-img' }, h('img', { src: url, loading: 'lazy', alt: p.file })),
           h('div', { class: 'mp-pic-name' }, p.file),
@@ -383,7 +385,7 @@ export const weatherView = {
       ));
     }
     const left = h('div', { class: 'mp-panel mp-left' },
-      panelTitle('天气', 'config/environment.json'), leftList,
+      panelTitle('天气', this.assets?.box3Import ? 'src/scene/maps/' + this.assets.mapId + ' · config.json + presentation.json' : 'config/environment.json'), leftList,
       h('div', { class: 'mp-weather-foot' },
         h('button', { class: 'btn sm ghost', onclick: () => { this.env = JSON.parse(this.original); this.applyPreview(); this.markDirty(); this.render(); } }, '恢复导出值'),
       ),
@@ -475,7 +477,7 @@ export const weatherView = {
     } else {
       num('视距 drawDistance', e, 'drawDistance', 32, 64, 4096);
     }
-    host.append(list, h('div', { class: 'mp-param-note' }, '修改会实时预览，并自动保存回 config/environment.json'));
+    host.append(list, h('div', { class: 'mp-param-note' }, this.assets?.box3Import ? '修改会实时预览，并自动写回 Box3 地图的 config.json（environment）与 presentation.json（weather）' : '修改会实时预览，并自动保存回 config/environment.json'));
   },
 
   refreshBadge() {
@@ -492,6 +494,14 @@ export const weatherView = {
     clearTimeout(this.saveTimer);
     if (!this.dirty) return;
     try {
+      if (this.assets?.box3Import) {
+        await api(`/api/projects/${this.pid}/box3-map/weather`, { method: 'POST', body: { env: this.env } });
+        this.dirty = false;
+        this.refreshBadge();
+        if (!silent) toast('已保存回 Box3 地图配置（config.json / presentation.json）', 'ok');
+        this.assets = await api(`/api/projects/${this.pid}/map/assets`).catch(() => this.assets);
+        return;
+      }
       await api(`/api/projects/${this.pid}/file`, { method: 'PUT', body: { path: 'config/environment.json', content: JSON.stringify(this.env, null, 2) } });
       this.dirty = false;
       this.refreshBadge();
@@ -806,7 +816,7 @@ export const mapModelsView = {
       showPlaceholder(h('div', { class: 'mm-ph-inner' },
         h('div', { class: 'mm-ph-ico' }, icon('boxes', 26)),
         h('b', null, m.name),
-        h('span', null, '这个模型在导出包里只有体素数据（.bin + .json），没有 GLTF 网格，暂不支持 3D 预览。'),
+        h('span', null, m.box3 ? '这是 Box3 / Voxa 模型（数据在 config/boxplay-voxa.json），暂不支持在此处 3D 预览；可在运行预览中查看实际摆放效果。' : '这个模型在导出包里只有体素数据（.bin + .json），没有 GLTF 网格，暂不支持 3D 预览。'),
         m.bounds ? h('small', null, `体素包围盒 ${m.bounds.join(' × ')} · 版本 ${m.version ?? '—'}`) : null,
       ));
       return;

@@ -46,6 +46,14 @@ export function renderUiHud(container, nodes, pictures, pid, opts = {}) {
     || entries.map(([, n]) => n).find((n) => n && (!n.parentId || !byId[String(n.parentId)]));
   if (!root) return;
   const picSet = new Set((pictures || []).filter((p) => p && p.exists !== false).map((p) => p.file));
+  // 图片解析：file / key（Box3 导入素材为 box3_image_N → imported-media 哈希文件）→ 实际 URL
+  const picUrl = new Map();
+  for (const p of pictures || []) {
+    if (!p || p.exists === false) continue;
+    const u = p.url || asset(pid, 'public/images/' + encodeURIComponent(p.file));
+    if (p.file) picUrl.set(p.file, u);
+    if (p.key) picUrl.set(p.key, u);
+  }
   const rootRect = { x: 0, y: 0, w: 1920, h: 1080 };
   const pair = (v) => (Array.isArray(v) ? [+v[0] || 0, +v[1] || 0] : [0, 0]);
 
@@ -95,14 +103,16 @@ export function renderUiHud(container, nodes, pictures, pid, opts = {}) {
     const el = h('div', { class: 'rt-el', 'data-name': n.name || '', style: st });
     // 图片：picture/xxx.png → public/images/xxx.png；按 imageDisplayMode 适配（0 拉伸 / 1 等比 / 2 裁切 / 3 原尺寸）
     if (d.image) {
-      const base = String(d.image).replace(/\\/g, '/').split('/').pop();
-      if (picSet.has(base) || !picSet.size) {
+      const rawImg = String(d.image);
+      const base = rawImg.replace(/\\/g, '/').split('/').pop();
+      const src = picUrl.get(rawImg) || picUrl.get(base) || ((picSet.has(base) || !picSet.size) ? asset(pid, 'public/images/' + encodeURIComponent(base)) : '');
+      if (src) {
         const fit = HUD_FIT[d.imageDisplayMode] || 'contain';
         const ist = { opacity: d.imageOpacity ?? 1, objectFit: fit };
         if (autoX) ist.width = 'auto';
         if (autoY) ist.height = 'auto';
         if (autoX && autoY) { ist.position = 'static'; ist.inset = 'auto'; ist.display = 'block'; }
-        el.append(h('img', { class: 'rt-img', src: asset(pid, 'public/images/' + encodeURIComponent(base)), draggable: false, alt: '', style: ist }));
+        el.append(h('img', { class: 'rt-img', src, draggable: false, alt: '', style: ist }));
       }
     }
     const isInput = vtype === 'input';
