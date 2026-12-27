@@ -4,7 +4,7 @@
 [![release](https://img.shields.io/github/v/release/deepseekv5/box3-studio?label=release)](https://github.com/deepseekv5/box3-studio/releases)
 [![pages](https://img.shields.io/badge/site-deepseekv5.github.io%2Fbox3--studio-8b95ff)](https://deepseekv5.github.io/box3-studio/)
 
-> **v1.12.0 · 预览 + 运行 双按钮**：神岛地图（zip 导入）与 BoxProject（.boxproject 游戏）顶栏都有「预览」+「运行」—— 预览在编辑器内 3D 快速看地形 / 界面 / 音乐 / 天气，运行则由内核主控玩家进图（地图）或启动 BoxPlay 运行环境直接开玩（BoxProject）—— 详见 [CHANGELOG.md](CHANGELOG.md)
+> **v1.12.1 · 内嵌 BoxPlay CLI 升级 0.2.0**：`vendor/boxplay/` 更新到 0.2.0 并同步带上 `voxa-worker.cjs`；新增 `login --automation`、`upload --non-interactive --yes`、`works list`、`analytics overview`、`commands --json`、`schema / profile / preview` 等自动化与平台命令；1.12.0 的「预览 + 运行 双按钮」（神岛地图 / BoxProject 都能跑）保留 —— 详见 [CHANGELOG.md](CHANGELOG.md)
 
 一个把 BoxPlay / Box3 工作流搬进桌面的 macOS 客户端（`Box3 Studio.app`）：
 不用再敲终端，界面里直接 **建 Box3 项目 → 用全部官方方块搭场景 → 写代码 → 做 Vox 体素模型 → 构建 / 本地预览 / 上传**。

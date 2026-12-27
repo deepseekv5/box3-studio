@@ -2,6 +2,14 @@
 
 所有重要改动都记录在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## v1.12.1 — 2026-12-27 · 内嵌 BoxPlay CLI 升级 0.2.0
+
+### 更新
+- 内嵌 BoxPlay CLI 从 0.1.33 升级到 0.2.0（`vendor/boxplay/boxplay.cjs` + `voxa-worker.cjs`，与官方 `https://dao3.fun/box-plugin` 0.2.0 包一致）
+- 新增自动化与平台命令：`boxplay login --automation`、`boxplay upload --non-interactive --yes`、`boxplay works list`、`boxplay analytics overview`、`boxplay skills mine`、`boxplay commands --json`、`boxplay schema / profile / preview`
+- 新增平台管理命令组：account · versions · playtest · comments · feedback · forum · assets · jam · storage · multiplayer · leaderboards · permissions · update
+- 本机全局 `boxplay` 命令（~/.local 安装）同步升级到 0.2.0
+
 ## v1.12.0 — 2026-12-27 · 预览 + 运行 双按钮：神岛地图与 BoxProject 都能跑
 
 ### 新增 · 顶栏按项目类型给足动作

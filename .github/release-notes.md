@@ -1,3 +1,13 @@
+## Box3 Studio 1.12.1 · 内嵌 BoxPlay CLI 升级 0.2.0
+
+下载后解压即用：**macOS** 解压得到 `Box3 Studio.app`；**Windows** 解压后运行 `Box3 Studio/Box3 Studio.exe`。两端都内嵌 Node / npm / BoxPlay CLI，**不需要安装任何环境**。
+
+### 1.12.1 更新
+- 内嵌 BoxPlay CLI 0.1.33 → **0.2.0**（同步内嵌 `voxa-worker.cjs`）
+- 0.2.0 新增自动化与平台命令：`login --automation`、`upload --non-interactive --yes`、`works list`、`analytics overview`、`skills mine`、`commands --json`、`schema / profile / preview`
+- 平台管理命令组：account · versions · playtest · comments · feedback · forum · assets · jam · storage · multiplayer · leaderboards · permissions · update
+- 保留 1.12.0 改动：神岛地图「预览 + 运行」双按钮、BoxProject「运行游戏」启动 BoxPlay 本地运行环境
+
 ## Box3 Studio 1.12.0 · 预览 + 运行 双按钮，神岛地图与 BoxProject 都能跑
 
 下载后解压即用：**macOS** 解压得到 `Box3 Studio.app`；**Windows** 解压后运行 `Box3 Studio/Box3 Studio.exe`。两端都内嵌 Node / npm / BoxPlay CLI，**不需要安装任何环境**。
