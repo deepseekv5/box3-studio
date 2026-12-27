@@ -4,7 +4,7 @@
 [![release](https://img.shields.io/github/v/release/deepseekv5/box3-studio?label=release)](https://github.com/deepseekv5/box3-studio/releases)
 [![pages](https://img.shields.io/badge/site-deepseekv5.github.io%2Fbox3--studio-8b95ff)](https://deepseekv5.github.io/box3-studio/)
 
-> **v1.8.0 · BoxPlay 中心（CLI 全功能 + 云端接管）**：把内嵌 BoxPlay CLI 的 18 个命令全部接进 Studio —— 「云端接管」粘贴作品 ID 即新建本地工程并 `boxplay link`；`doctor / check-update / inspect / check --online` 体检；`assets search / add` 素材库搜索并一键把 VOXA 模型加进工程；`cover` AI 生成 768×1024 封面；`delivery [rotate|revoke]` GitHub / Gitee 持续交付；`import .boxproject` 导入选图；`sdk [box3]` 更新 SDK；`dev --with user,storage,leaderboards,multiplayer --players --scene --no-inspector` 云端能力预览；`setup` 一键安装 Skills / MCP；顶栏与首页新增「BoxPlay」入口与 ⌘K 命令 —— 详见 [CHANGELOG.md](CHANGELOG.md)
+> **v1.9.0 · 应用内更新 + .boxproject 场景还原**：桌面客户端支持应用内更新 —— 状态栏 / 命令面板检查新版本、应用内下载进度条、点击立即安装后退出、自动替换并重启（macOS 与 Windows）；`.boxproject` / Box3 导入工程自动把 terrain 地形转换为 Studio 方块场景（打开即显示在搭建器），预览前自动构建 —— 详见 [CHANGELOG.md](CHANGELOG.md)
 
 一个把 BoxPlay / Box3 工作流搬进桌面的 macOS 客户端（`Box3 Studio.app`）：
 不用再敲终端，界面里直接 **建 Box3 项目 → 用全部官方方块搭场景 → 写代码 → 做 Vox 体素模型 → 构建 / 本地预览 / 上传**。

@@ -20,7 +20,7 @@ const CONFIG_DIR = path.join(HOME, '.box3-studio');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 const PUBLISH_DIR = path.join(CONFIG_DIR, 'publishes');
 const PUBLISH_FILE = path.join(CONFIG_DIR, 'publishes.json');
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 const REPO_URL = 'https://github.com/deepseekv5/box3-studio';
 const SITE_URL = 'https://deepseekv5.github.io/box3-studio/';
 const DEFAULT_WORKSPACE = process.env.BOX3_STUDIO_WORKSPACE || path.join(HOME, 'Documents', 'Box3Projects');
@@ -988,6 +988,137 @@ function boxplayCloudWorks() {
   return [...byId.values()].sort((a, b) => (b.lastPublish?.at || 0) - (a.lastPublish?.at || 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 
+/* ---------------- 1.9.0：应用内更新（检查 / 下载 / 退出安装并重启） ---------------- */
+let appUpdateCache = { at: 0, data: null };
+let appUpd = { stage: 'idle', version: '', tag: '', assetName: '', total: 0, downloaded: 0, zipPath: '', error: '', startedAt: 0 };
+/** 由 Electron 主进程注入的控制通道（仅桌面客户端存在）；浏览器 / node server.mjs 下为 null */
+function appCtl() {
+  try { const j = JSON.parse(process.env.BOX3_APP_CTL || 'null'); return j && j.port ? j : null; } catch { return null; }
+}
+function cmpVer(a, b) {
+  const pa = String(a || '').replace(/^v/, '').split(/[.+-]/).map((x) => parseInt(x, 10) || 0);
+  const pb = String(b || '').replace(/^v/, '').split(/[.+-]/).map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < 3; i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d > 0 ? 1 : -1; }
+  return 0;
+}
+async function appUpdateCheck(force) {
+  const isElectron = !!appCtl();
+  if (!appUpdateCache.data || force || Date.now() - appUpdateCache.at > 15 * 60 * 1000) {
+    let rel = null, error = '';
+    try {
+      const r = await fetch('https://api.github.com/repos/deepseekv5/box3-studio/releases/latest', {
+        headers: { accept: 'application/vnd.github+json', 'user-agent': 'Box3-Studio/' + APP_VERSION },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (r.ok) rel = await r.json(); else error = 'GitHub API HTTP ' + r.status;
+    } catch (e) { error = '无法访问 GitHub Releases（' + ((e && e.message) || e) + '）'; }
+    // GitHub API 限流（403）时的兜底：解析 releases/latest 的重定向拿到 tag，资产名按发布规范推导
+    if (!rel && error) {
+      try {
+        const r2 = await fetch('https://github.com/deepseekv5/box3-studio/releases/latest', {
+          redirect: 'manual', headers: { 'user-agent': 'Box3-Studio/' + APP_VERSION }, signal: AbortSignal.timeout(10000),
+        });
+        const loc = String(r2.headers.get('location') || '');
+        const m = loc.match(/\/releases\/tag\/([^/?#]+)/);
+        if (m) {
+          const tag = decodeURIComponent(m[1]); const v = tag.replace(/^v/, '');
+          const base = 'https://github.com/deepseekv5/box3-studio/releases/download/' + encodeURIComponent(tag) + '/';
+          const mk = (suffix) => ({ name: 'Box3-Studio-' + v + suffix, url: base + 'Box3-Studio-' + v + suffix, size: 0 });
+          rel = { tag_name: tag, html_url: 'https://github.com/deepseekv5/box3-studio/releases/tag/' + encodeURIComponent(tag), name: '', body: '', assets: [mk('-macOS.zip'), mk('-Windows-x64.zip')] };
+          error = '';
+        }
+      } catch { /* ignore */ }
+    }
+    let data;
+    if (rel && rel.tag_name) {
+      const assets = Array.isArray(rel.assets) ? rel.assets : [];
+      const pick = (suffix) => { const a = assets.find((x) => String(x.name || '').endsWith(suffix)); return a ? { name: a.name, url: a.browser_download_url, size: a.size || 0 } : null; };
+      const tag = String(rel.tag_name);
+      const v = tag.replace(/^v/, '');
+      data = {
+        current: APP_VERSION, tag, latest: v, updateAvailable: cmpVer(v, APP_VERSION) > 0,
+        name: rel.name || '', notes: String(rel.body || '').slice(0, 8000), publishedAt: rel.published_at || '',
+        releaseUrl: rel.html_url || '', platform: process.platform === 'win32' ? 'windows' : 'macos',
+        isElectron, canInApp: isElectron,
+        assets: { macos: pick('-macOS.zip'), windows: pick('-Windows-x64.zip') },
+        asset: pick(process.platform === 'win32' ? '-Windows-x64.zip' : '-macOS.zip'),
+        error: '', checkedAt: Date.now(),
+      };
+    } else {
+      data = { current: APP_VERSION, isElectron, canInApp: isElectron, updateAvailable: false, error: error || '没有找到 Release', checkedAt: Date.now() };
+    }
+    appUpdateCache = { at: Date.now(), data };
+  }
+  return appUpdateCache.data;
+}
+function appUpdateState() {
+  const total = appUpd.total, dl = appUpd.downloaded;
+  return {
+    stage: appUpd.stage, version: appUpd.version, tag: appUpd.tag, assetName: appUpd.assetName,
+    total, downloaded: dl, percent: total ? Math.min(100, Math.round((dl / total) * 100)) : 0,
+    error: appUpd.error, elapsedMs: appUpd.startedAt ? Date.now() - appUpd.startedAt : 0, isElectron: !!appCtl(),
+  };
+}
+async function appUpdateDownload() {
+  const info = await appUpdateCheck(false);
+  if (!info.updateAvailable || !info.asset) throw new Error(info.error || '当前没有可用的新版本');
+  const asset = info.asset;
+  if (!/^https:\/\/(github\.com\/deepseekv5\/box3-studio\/releases\/download\/|objects\.githubusercontent\.com\/)/.test(asset.url)) throw new Error('更新地址不在受信任的 GitHub Releases 域名下');
+  if (appUpd.stage === 'downloading') return appUpdateState();
+  const dir = path.join(CONFIG_DIR, 'updates', String(info.tag || 'latest').replace(/[^\w.-]/g, ''));
+  fs.mkdirSync(dir, { recursive: true });
+  const zipPath = path.join(dir, String(asset.name || 'update.zip').replace(/[^\w.-]/g, '_'));
+  appUpd = { stage: 'downloading', version: info.latest, tag: info.tag, assetName: asset.name, total: asset.size || 0, downloaded: 0, zipPath, error: '', startedAt: Date.now() };
+  try {
+    const st = fs.statSync(zipPath);
+    if (st.size > 100 * 1024 && (!asset.size || st.size === asset.size)) {
+      appUpd.downloaded = st.size; if (!appUpd.total) appUpd.total = st.size; appUpd.stage = 'downloaded';
+      return appUpdateState();
+    }
+  } catch { /* 需要重新下载 */ }
+  (async () => {
+    const part = zipPath + '.part';
+    let fstream = null;
+    try {
+      const res = await fetch(asset.url, { headers: { 'user-agent': 'Box3-Studio/' + APP_VERSION }, redirect: 'follow' });
+      if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
+      const len = Number(res.headers.get('content-length') || 0);
+      if (len) appUpd.total = len;
+      fstream = fs.createWriteStream(part);
+      const reader = res.body.getReader();
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!fstream.write(Buffer.from(value))) await new Promise((r) => fstream.once('drain', r));
+          appUpd.downloaded += value.byteLength;
+        }
+        await new Promise((resolve, reject) => fstream.end((err) => (err ? reject(err) : resolve())));
+      } catch (e) { try { fstream.destroy(); } catch { /* ignore */ } throw e; }
+      fs.renameSync(part, zipPath);
+      appUpd.stage = 'downloaded';
+    } catch (e) {
+      appUpd.stage = 'error'; appUpd.error = '下载更新失败：' + ((e && e.message) || e);
+      try { fs.unlinkSync(part); } catch { /* ignore */ }
+    }
+  })();
+  return appUpdateState();
+}
+async function appUpdateInstall() {
+  const ctl = appCtl();
+  if (!ctl) throw new Error('当前不是桌面客户端（浏览器 / 开发模式），请前往 GitHub Releases 下载安装包');
+  if (appUpd.stage !== 'downloaded' || !appUpd.zipPath || !fs.existsSync(appUpd.zipPath)) throw new Error('更新包还没有下载完成');
+  const r = await fetch('http://127.0.0.1:' + ctl.port + '/relaunch', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-ctl-token': ctl.token || '' },
+    body: JSON.stringify({ zipPath: appUpd.zipPath, version: appUpd.version }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || ('安装启动失败 HTTP ' + r.status));
+  return { ok: true, message: j.message || '正在退出并安装更新…' };
+}
+
 /** 发起 BoxPlay 设备授权登录（BOXPLAY_NO_OPEN=1：不在外部浏览器打开，URL 交给客户端内嵌窗口） */
 let bpLoginState = null;
 function boxplayLoginStart() {
@@ -1323,6 +1454,63 @@ function listTree(dir, base, depth = 0, out = []) {
     }
   }
   return out;
+}
+
+/**
+ * 1.9.0：把 BoxPlay CLI `import .boxproject` 产出的 Box3 场景（src/scene/index.json + maps/<id>/terrain.json）
+ * 转成 Studio 可直接搭建的 src/scenes/<id>.scene.json。
+ * terrain 格式：{ palette, chunks: [[cx,cy,cz,patternIdx]], patterns: [[x,y,z,sx,sy,sz,(blockIdx<<2)|rot] × N], shape }
+ * 每条 7 元组就是一个实心长方体（局部坐标 0..31，chunk 32³）→ 直接映射为 Studio 的 layout.regions。
+ */
+function syncBox3ImportedScenes(projectPath) {
+  const idxFile = path.join(projectPath, 'src', 'scene', 'index.json');
+  if (!fs.existsSync(idxFile)) return 0;
+  let idx;
+  try { idx = JSON.parse(fs.readFileSync(idxFile, 'utf8')); } catch { return 0; }
+  const maps = Array.isArray(idx.maps) ? idx.maps : [];
+  if (!maps.length) return 0;
+  const outDir = path.join(projectPath, 'src', 'scenes');
+  let count = 0;
+  for (const mm of maps) {
+    const id = String((mm && (mm.id || mm.mapId)) || '').replace(/[^\w.-]/g, '');
+    if (!id) continue;
+    const outFile = path.join(outDir, id + '.scene.json');
+    if (fs.existsSync(outFile)) continue;
+    const mdir = path.join(projectPath, 'src', 'scene', 'maps', id);
+    let terrain, cfg = {};
+    try { terrain = JSON.parse(fs.readFileSync(path.join(mdir, 'terrain.json'), 'utf8')); } catch { continue; }
+    try { cfg = JSON.parse(fs.readFileSync(path.join(mdir, 'config.json'), 'utf8')) || {}; } catch { /* 可选 */ }
+    const palette = Array.isArray(terrain.palette) ? terrain.palette : [];
+    const patterns = Array.isArray(terrain.patterns) ? terrain.patterns : [];
+    const chunks = Array.isArray(terrain.chunks) ? terrain.chunks : [];
+    const regions = [];
+    for (const ch of chunks) {
+      if (!Array.isArray(ch) || ch.length < 4) continue;
+      const cx = Number(ch[0]) | 0, cy = Number(ch[1]) | 0, cz = Number(ch[2]) | 0;
+      const pat = patterns[Number(ch[3]) | 0];
+      if (!Array.isArray(pat)) continue;
+      for (let i = 0; i + 6 < pat.length; i += 7) {
+        const x = pat[i], y = pat[i + 1], z = pat[i + 2], sx = pat[i + 3], sy = pat[i + 4], sz = pat[i + 5], v = pat[i + 6] | 0;
+        const block = palette[v >> 2];
+        if (!block || block === 'air' || sx <= 0 || sy <= 0 || sz <= 0) continue;
+        const min = [cx * 32 + x, cy * 32 + y, cz * 32 + z];
+        const reg = { min, max: [min[0] + sx - 1, min[1] + sy - 1, min[2] + sz - 1], block };
+        const rot = v & 3; if (rot) reg.rotation = rot;
+        regions.push(reg);
+      }
+    }
+    if (!regions.length) continue;
+    const spawn = Array.isArray(cfg.spawn) && cfg.spawn.length === 3 ? cfg.spawn.map(Number) : null;
+    const sceneCfg = { yaw: Number(cfg.yaw) || 0, range: Number(cfg.range) || 0, imported: 'boxproject' };
+    if (spawn && spawn.every((n) => Number.isFinite(n))) sceneCfg.spawn = spawn;
+    const scene = { id, name: String((mm && mm.name) || id), layout: { regions }, config: sceneCfg, placements: [] };
+    try {
+      fs.mkdirSync(outDir, { recursive: true });
+      fs.writeFileSync(outFile, JSON.stringify(scene));
+      count++;
+    } catch { /* 写失败不影响其它地图 */ }
+  }
+  return count;
 }
 
 function scanScenes(projectPath) {
@@ -1882,7 +2070,9 @@ const server = http.createServer(async (req, res) => {
         return fail(res, 400, '这不是一个 Box3 项目文件夹（缺少 package.json / src），也不是神岛地图导出包（缺少 voxel-sparse.gz）');
       }
       const item = registerProject(dir);
-      return ok(res, { project: projectSummary(item) });
+      let scenesConverted = 0;
+      try { scenesConverted = syncBox3ImportedScenes(dir); } catch { /* ignore */ }
+      return ok(res, { project: projectSummary(item), scenesConverted });
     }
 
     if (req.method === 'POST' && p === '/api/projects/create') {
@@ -1916,6 +2106,7 @@ const server = http.createServer(async (req, res) => {
       const sub = m[2] || '';
 
       if (req.method === 'GET' && sub === '') {
+        try { syncBox3ImportedScenes(project.path); } catch { /* ignore */ }
         const scenes = scanScenes(project.path);
         return okGz(req, res, {
           project: projectSummary(project),
@@ -2323,7 +2514,13 @@ const server = http.createServer(async (req, res) => {
           if (b.scene && /^[A-Za-z0-9_][A-Za-z0-9_./-]{0,79}$/.test(String(b.scene)) && !String(b.scene).includes('..')) dArgs.push('--scene', String(b.scene));
           if (b.noInspector) dArgs.push('--no-inspector');
           const c1 = bp(dArgs);
-          job = startJob(project.id, action, [{ label: 'boxplay ' + dArgs.join(' '), cmd: c1.cmd, args: c1.args, cwd: project.path, longRunning: true }]);
+          const devSteps = [];
+          // dist 还没构建过（新项目 / 刚导入的 .boxproject）→ 先自动构建再起预览，避免「预览一片空白」
+          if (!fs.existsSync(path.join(project.path, 'dist', 'index.html')) && fs.existsSync(path.join(project.path, 'package.json'))) {
+            devSteps.push(npmStep('构建（npm run build）', ['run', 'build'], project.path));
+          }
+          devSteps.push({ label: 'boxplay ' + dArgs.join(' '), cmd: c1.cmd, args: c1.args, cwd: project.path, longRunning: true });
+          job = startJob(project.id, action, devSteps);
         } else if (action === 'upload') {
           const uArgs = ['upload', 'dist'];
           if (b.publish) uArgs.push('--publish');
@@ -2416,6 +2613,23 @@ const server = http.createServer(async (req, res) => {
         return ok(res, { ok: true });
       }
       return ok(res, jobView(job));
+    }
+
+    /* ---------------- 1.9.0：应用内更新 ---------------- */
+    if (req.method === 'GET' && p === '/api/app/update/check') {
+      try { return ok(res, await appUpdateCheck(/[?&]force=1/.test(req.url))); }
+      catch (e) { return fail(res, 500, '检查更新失败：' + ((e && e.message) || e)); }
+    }
+    if (req.method === 'GET' && p === '/api/app/update/status') {
+      return ok(res, appUpdateState());
+    }
+    if (req.method === 'POST' && p === '/api/app/update/download') {
+      try { return ok(res, await appUpdateDownload()); }
+      catch (e) { return fail(res, 500, (e && e.message) || String(e)); }
+    }
+    if (req.method === 'POST' && p === '/api/app/update/install') {
+      try { return ok(res, await appUpdateInstall()); }
+      catch (e) { return fail(res, 500, (e && e.message) || String(e)); }
     }
 
     if (req.method === 'POST' && p === '/api/open-url') {

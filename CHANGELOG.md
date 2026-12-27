@@ -2,6 +2,21 @@
 
 所有重要改动都记录在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## v1.9.0 — 2026-12-27 · 应用内更新 + .boxproject 场景还原
+
+### 新增 · 应用内更新（macOS + Windows）
+- 桌面客户端新增本地更新控制通道（`win/main.js`，仅 `127.0.0.1` + 随机端口 + 一次性 token，经 `BOX3_APP_CTL` 注入 server）
+- 服务端新增 `/api/app/update/check`（GitHub Releases 最新版 + API 限流时解析 `releases/latest` 重定向兜底）、`/api/app/update/download`（流式下载到 `~/.box3-studio/updates/<tag>/`，已下载完整包自动复用）、`/api/app/update/status`（进度 / 百分比 / 错误）、`/api/app/update/install`（通知主进程退出安装）
+- 更新对话框（`public/js/studio.js` + `.upd-*` 样式）：当前版 → 最新版对比、更新说明、进度条、下载更新 → 立即安装并重启；浏览器 / 开发模式自动改为「前往 Releases」并说明原因
+- macOS：主进程退出后由分离脚本等待进程结束 → `ditto -x -k` 解压 → 校验并清除 `com.apple.quarantine` → 原子替换 `.app`（失败回滚旧版本并 `open -R` 更新包）；应用目录不可写时提前提示
+- Windows：PowerShell 分离脚本等待主进程退出 → `Expand-Archive` → 覆盖安装目录 → 自动启动 `Box3 Studio.exe`
+- 状态栏「新版本可用」胶囊与命令面板「检查更新」改用新的更新对话框
+
+### 修复 · .boxproject / Box3 导入工程完整显示
+- 服务端新增 `syncBox3ImportedScenes()`：把 Box3 导入工程的 `src/scene/maps/<id>/terrain.json`（palette + patterns 7 元组）自动转换为 Studio `src/scenes/<id>.scene.json`（regions / blocks / spawn），在 `GET /api/projects/:id` 与 `/api/projects/open` 时自动同步
+- `/run` 的 `dev` 预览在 `dist/index.html` 缺失时自动先执行 `npm run build`，新导入的 `.boxproject` 工程可直接在编辑器里预览运行
+- 之前已导入的工程无需重新导入：再次打开即自动生成场景文件，方块搭建器 / Voxa / 预览全部正常显示
+
 ## v1.8.0 — 2026-12-27 · BoxPlay 中心（CLI 全功能 + 云端接管）
 
 ### 新增 · BoxPlay 中心（顶栏「BoxPlay」/ 首页「接管云端作品」/ ⌘K）

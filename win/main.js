@@ -3,7 +3,10 @@
 const { app, BrowserWindow, shell, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const net = require('net');
+const http = require('http');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 const RES_DIR = path.join(__dirname, 'resources');
@@ -13,6 +16,98 @@ let mainWin = null;
 let authWin = null;
 let logFd = null;
 let serverPort = 43610;
+
+/* ---------------- 1.9.0：应用内更新控制通道（仅 127.0.0.1 + token） ---------------- */
+const CTL_TOKEN = crypto.randomBytes(16).toString('hex');
+let ctlServer = null;
+let ctlPort = 0;
+function shq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+function startCtlServer() {
+  return new Promise((resolve) => {
+    ctlServer = http.createServer((req, res) => {
+      const reply = (code, obj) => { try { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); } catch { /* ignore */ } };
+      if (req.method !== 'POST' || req.url !== '/relaunch') return reply(404, { ok: false, error: 'not found' });
+      if (req.headers['x-ctl-token'] !== CTL_TOKEN) return reply(403, { ok: false, error: 'forbidden' });
+      let raw = '';
+      req.on('data', (c) => { raw += c; if (raw.length > 65536) req.destroy(); });
+      req.on('end', () => {
+        let b = {};
+        try { b = JSON.parse(raw || '{}'); } catch { /* ignore */ }
+        try {
+          const msg = relaunchForUpdate(String(b.zipPath || ''), String(b.version || ''));
+          reply(200, { ok: true, message: msg });
+          setTimeout(() => { try { app.quit(); } catch { /* ignore */ } setTimeout(() => app.exit(0), 2000); }, 120);
+        } catch (e) { reply(500, { ok: false, error: String((e && e.message) || e) }); }
+      });
+    });
+    ctlServer.on('error', () => resolve(0));
+    ctlServer.listen(0, '127.0.0.1', () => { ctlPort = ctlServer.address().port; resolve(ctlPort); });
+  });
+}
+/** 退出后由分离的安装脚本替换应用并重新启动（macOS：ditto 解压 → 替换 .app；Windows：PowerShell 解压 → 覆盖安装目录） */
+function relaunchForUpdate(zipPath, version) {
+  if (!zipPath || !/\.zip$/i.test(zipPath)) throw new Error('更新包路径无效');
+  if (!fs.existsSync(zipPath)) throw new Error('更新包不存在：' + zipPath);
+  if (!app.isPackaged) throw new Error('开发模式（未打包）不支持应用内更新');
+  if (IS_MAC) {
+    const appBundle = path.resolve(process.execPath, '..', '..', '..');
+    if (!/\.app$/.test(appBundle) || !fs.existsSync(appBundle)) throw new Error('当前不是 .app 方式运行，无法应用内更新');
+    try { fs.accessSync(path.dirname(appBundle), fs.constants.W_OK); } catch { throw new Error('应用所在目录不可写：请先把 Box3 Studio 拖进「应用程序」再更新'); }
+    const script = [
+      'set -e',
+      'APP=' + shq(appBundle),
+      'ZIP=' + shq(zipPath),
+      'PID=' + process.pid,
+      'i=0; while kill -0 $PID 2>/dev/null && [ $i -lt 160 ]; do sleep 0.5; i=$((i+1)); done',
+      'sleep 0.5',
+      'TMP="$(mktemp -d /tmp/b3upd.XXXXXX)"',
+      'ditto -x -k "$ZIP" "$TMP"',
+      'NEW="$(/usr/bin/find "$TMP" -maxdepth 3 -name "*.app" -type d -print -quit)"',
+      'if [ -z "$NEW" ]; then /usr/bin/open -R "$ZIP"; exit 1; fi',
+      'xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true',
+      'NEW2="$APP.__new__"; OLD="$APP.__old__"',
+      'rm -rf "$NEW2" "$OLD"',
+      'if ditto "$NEW" "$NEW2" && mv "$APP" "$OLD" && mv "$NEW2" "$APP"; then',
+      '  rm -rf "$OLD" "$TMP"',
+      '  xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true',
+      '  /usr/bin/open "$APP"',
+      '  exit 0',
+      'fi',
+      'if [ -d "$OLD" ] && [ ! -d "$APP" ]; then mv "$OLD" "$APP" || true; fi',
+      'rm -rf "$NEW2" "$TMP"',
+      '/usr/bin/open -R "$ZIP"',
+    ].join('\n');
+    const p = spawn('/bin/bash', ['-c', script], { detached: true, stdio: 'ignore' });
+    p.unref();
+    return '正在退出并安装更新，完成后会自动重启 Box3 Studio…';
+  }
+  // Windows
+  const exe = process.execPath;
+  const dir = path.dirname(exe);
+  const psq = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+  const script = [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    'Start-Sleep -Milliseconds 800',
+    '$zip = ' + psq(zipPath),
+    '$dst = ' + psq(dir),
+    '$exe = ' + psq(exe),
+    '$me = ' + process.pid,
+    'for ($i = 0; $i -lt 120; $i++) { if (-not (Get-Process -Id $me -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
+    'Start-Sleep -Milliseconds 500',
+    '$tmp = Join-Path $env:TEMP ("b3upd_" + [guid]::NewGuid().ToString("N").Substring(0,8))',
+    'Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force',
+    '$src = Join-Path $tmp "Box3 Studio"',
+    'if (-not (Test-Path -LiteralPath $src)) { $src = $tmp }',
+    'Get-ChildItem -LiteralPath $src -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $dst -Recurse -Force }',
+    'Remove-Item -LiteralPath $tmp -Recurse -Force',
+    'Start-Process -FilePath $exe',
+  ].join('\r\n');
+  const ps1Path = path.join(os.tmpdir(), 'b3upd-' + Date.now() + '.ps1');
+  fs.writeFileSync(ps1Path, '\uFEFF' + script, 'utf8');
+  const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1Path], { detached: true, stdio: 'ignore', windowsHide: true });
+  p.unref();
+  return '正在退出并安装更新，完成后会自动重启 Box3 Studio…';
+}
 
 function openLogFile() {
   try {
@@ -38,7 +133,10 @@ async function pickPort() {
 }
 
 function startServer(port) {
-  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', BOX3_STUDIO_PORT: String(port) };
+  const env = {
+    ...process.env, ELECTRON_RUN_AS_NODE: '1', BOX3_STUDIO_PORT: String(port),
+    ...(ctlPort ? { BOX3_APP_CTL: JSON.stringify({ port: ctlPort, token: CTL_TOKEN }) } : {}),
+  };
   let stdio = 'ignore';
   const lf = openLogFile();
   if (lf) {
@@ -169,8 +267,9 @@ if (!gotLock) {
       mainWin.focus();
     }
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     setupMenu();
+    await startCtlServer();
     createWindow();
   });
   app.on('activate', () => {

@@ -1,3 +1,19 @@
+## Box3 Studio 1.9.0 · 应用内更新 + boxproject 场景还原
+
+下载后解压即用：**macOS** 解压得到 `Box3 Studio.app`；**Windows** 解压后运行 `Box3 Studio/Box3 Studio.exe`。两端都内嵌 Node / npm / BoxPlay CLI，**不需要安装任何环境**。从 1.9.0 起，更新也可以在应用内完成。
+
+### 1.9.0 新增：应用内更新
+- 状态栏「新版本可用」胶囊 / ⌘K「检查更新」打开更新对话框：版本对比、更新说明、下载进度条
+- 「下载更新」应用内流式下载（可断点复用已下载完整包），完成后「立即安装并重启」
+- macOS：退出后自动解压、清除隔离属性并原子替换 `.app`，重新启动；失败自动回滚并定位更新包
+- Windows：退出后 PowerShell 自动解压并覆盖安装目录，重新启动 `Box3 Studio.exe`
+- 浏览器 / 开发模式运行时会提示前往 Releases 下载桌面版
+
+### 1.9.0 修复：.boxproject 导入后什么都不显示
+- 导入的 `.boxproject` / Box3 工程（`src/scene/maps/*/terrain.json`）自动转换为 Studio 方块场景 `src/scenes/<id>.scene.json`：搭建器、Voxa、预览全部正常显示
+- 之前导入过的工程再次打开即自动转换，无需重新导入
+- 预览（dev）时如果还没有构建产物，自动先执行 `npm run build`
+
 ## Box3 Studio 1.8.0 · BoxPlay 中心
 
 下载后解压即用：**macOS** 解压得到 `Box3 Studio.app`；**Windows** 解压后运行 `Box3 Studio/Box3 Studio.exe`。两端都内嵌 Node / npm / BoxPlay CLI，**不需要安装任何环境**。

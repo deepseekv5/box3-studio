@@ -257,39 +257,133 @@ async function actEvents() {
   });
 }
 
-/* ------------------------------- 更新检查 ------------------------------- */
+/* ------------------------- 更新检查 / 应用内更新（1.9.0） ------------------------- */
 let latestRelease = null;
 async function checkUpdate(manual) {
-  let cache = null;
-  try { cache = JSON.parse(localStorage.getItem(UPDATE_KEY) || 'null'); } catch { cache = null; }
-  let rel = cache && Date.now() - cache.at < 6 * 3600 * 1000 ? cache.rel : null;
-  if (!rel) {
-    try {
-      const res = await fetch('https://api.github.com/repos/deepseekv5/box3-studio/releases/latest', { headers: { accept: 'application/vnd.github+json' } });
-      if (res.ok) {
-        const j = await res.json();
-        rel = { tag: j.tag_name || '', url: j.html_url || '', name: j.name || '', at: j.published_at || '' };
-        try { localStorage.setItem(UPDATE_KEY, JSON.stringify({ at: Date.now(), rel })); } catch { /* ignore */ }
-      }
-    } catch { rel = null; }
+  let info = null;
+  try { info = await ctx.api('/api/app/update/check' + (manual ? '?force=1' : '')); } catch { info = null; }
+  if (!info || (!info.tag && info.error)) {
+    if (manual) ctx.toast('检查更新失败：' + ((info && info.error) || '无法访问 GitHub Releases'), 'err');
+    return;
   }
-  if (!rel) { if (manual) ctx.toast('检查更新失败：无法访问 GitHub Releases', 'err'); return; }
-  latestRelease = rel;
-  const cur = ctx.state.config?.version || '';
-  if (cmpSemver(rel.tag, cur) > 0) {
-    const pill = document.getElementById('sb-update');
+  latestRelease = info;
+  const cur = info.current || ctx.state.config?.version || '';
+  const pill = document.getElementById('sb-update');
+  if (info.updateAvailable && info.tag) {
     if (pill) {
       pill.classList.remove('hidden');
-      pill.textContent = '新版本 ' + rel.tag + ' 可用';
-      pill.title = '点击前往 GitHub Releases 下载';
+      pill.textContent = '新版本 ' + info.tag + ' 可用';
+      pill.title = info.canInApp ? '点击立即更新 Box3 Studio' : '点击查看新版本';
     }
-    if (manual) {
-      const go = await ctx.confirmModal('发现新版本 ' + rel.tag, `当前版本 v${cur}，最新版本 ${rel.tag}。\n是否打开 GitHub Releases 页面下载？`, '前往下载', false);
-      if (go) openUrl(rel.url || 'https://github.com/deepseekv5/box3-studio/releases');
-    }
-  } else if (manual) {
-    ctx.toast(`当前已是最新版本 v${cur}`, 'ok');
+    if (manual) openUpdateDialog(info);
+  } else {
+    if (pill) pill.classList.add('hidden');
+    if (manual) ctx.toast(`当前已是最新版本 v${cur}`, 'ok');
   }
+}
+async function openUpdateDialog(info) {
+  const cur = info.current || ctx.state.config?.version || '';
+  const inApp = !!info.canInApp && !!info.asset;
+  let pollTimer = null, closed = false, busy = false;
+  const pct = ctx.h('span', { class: 'upd-pct mono' }, '0%');
+  const fill = ctx.h('i', { class: 'upd-fill' });
+  const meta = ctx.h('div', { class: 'upd-meta' }, info.asset ? `安装包 ${info.asset.name} · ${fmtBytes(info.asset.size)}` : '没有找到匹配当前系统的安装包');
+  const err = ctx.h('div', { class: 'upd-err' });
+  const noteLines = String(info.notes || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 60);
+  const notes = ctx.h('div', { class: 'upd-notes' }, ...(noteLines.length
+    ? noteLines.map((ln) => ctx.h('div', { class: /^#{1,6}\s/.test(ln) ? 'upd-h' : 'upd-p' }, ln.replace(/^#{1,6}\s*/, '').replace(/\*\*/g, '')))
+    : [ctx.h('div', { class: 'upd-p' }, '本次更新包含体验改进与问题修复。')]));
+  const restartBox = ctx.h('div', { class: 'upd-restart' },
+    ctx.h('span', { class: 'upd-spin' }),
+    ctx.h('b', null, '正在退出并安装更新…'),
+    ctx.h('i', null, 'Box3 Studio 会自动替换旧版本并重新启动，请稍候。'));
+  const box = ctx.h('div', { class: 'upd-box' },
+    ctx.h('div', { class: 'upd-ver' },
+      ctx.h('div', { class: 'upd-v' }, ctx.h('i', null, '当前版本'), ctx.h('b', { class: 'mono' }, 'v' + cur)),
+      ctx.h('span', { class: 'upd-arrow' }, '→'),
+      ctx.h('div', { class: 'upd-v new' }, ctx.h('i', null, '最新版本'), ctx.h('b', { class: 'mono' }, info.tag || '')),
+    ),
+    notes,
+    inApp
+      ? ctx.h('div', { class: 'upd-progress' }, ctx.h('div', { class: 'upd-bar' }, fill), pct)
+      : ctx.h('div', { class: 'upd-meta' }, '当前在浏览器 / 开发模式下运行，请前往 Releases 下载桌面安装包（Windows 免装 Node，解压即用）。'),
+    meta, err, restartBox,
+  );
+  let btnLater, btnDl, btnInstall, btnGo, closeFn = null;
+  const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
+  const refreshUI = (s) => {
+    if (closed || !s) return;
+    pct.textContent = (s.percent || 0) + '%';
+    fill.style.width = Math.max(2, s.percent || 0) + '%';
+    fill.classList.toggle('done', s.stage === 'downloaded');
+    err.textContent = s.error || '';
+    err.classList.toggle('on', !!s.error);
+    const loading = s.stage === 'downloading';
+    meta.classList.toggle('on', loading || s.stage === 'downloaded');
+    if (loading) meta.textContent = `正在下载 ${fmtBytes(s.downloaded)} / ${fmtBytes(s.total || 0)} · ${s.percent || 0}%`;
+    else if (s.stage === 'downloaded') meta.textContent = '更新包已就绪，点击「立即安装并重启」完成升级';
+    else if (s.stage === 'error' && !s.error) err.textContent = '';
+    if (!btnDl) return;
+    btnDl.style.display = inApp ? '' : 'none';
+    btnDl.textContent = s.stage === 'error' ? '重试下载' : '下载更新';
+    btnInstall.style.display = 'none';
+    btnGo.style.display = inApp ? 'none' : '';
+    if (loading) btnDl.style.display = 'none';
+    if (s.stage === 'downloaded') { btnDl.style.display = 'none'; btnInstall.style.display = ''; }
+  };
+  const startPoll = () => {
+    stopPoll();
+    pollTimer = setInterval(async () => {
+      if (closed) { stopPoll(); return; }
+      try {
+        const s = await ctx.api('/api/app/update/status');
+        if (!busy) refreshUI(s);
+        if (s.stage !== 'downloading') stopPoll();
+      } catch { if (busy) stopPoll(); }
+    }, 350);
+  };
+  btnLater = ctx.h('button', { class: 'btn ghost', onclick: () => { stopPoll(); closeFn?.(null); } }, '稍后');
+  btnGo = ctx.h('button', { class: 'btn', onclick: () => openUrl(info.releaseUrl || 'https://github.com/deepseekv5/box3-studio/releases') }, '前往 Releases');
+  btnDl = ctx.h('button', { class: 'btn accent', onclick: async () => {
+    if (busy) return;
+    try {
+      err.textContent = ''; err.classList.remove('on');
+      const s = await ctx.api('/api/app/update/download', { method: 'POST', body: {} });
+      refreshUI(s);
+      if (s.stage === 'downloading') startPoll();
+    } catch (e) { err.textContent = e.message || String(e); err.classList.add('on'); }
+  } }, '下载更新');
+  btnInstall = ctx.h('button', { class: 'btn accent', onclick: async () => {
+    if (busy) return;
+    busy = true; stopPoll();
+    btnDl.disabled = true; btnGo.disabled = true; btnInstall.disabled = true;
+    try {
+      await ctx.api('/api/app/update/install', { method: 'POST', body: {} });
+      box.classList.add('restarting');
+      btnLater.disabled = true;
+    } catch (e) {
+      busy = false; btnDl.disabled = false; btnGo.disabled = false; btnInstall.disabled = false;
+      err.textContent = ((e && e.message) || String(e)) + '；可点击「前往 Releases」手动下载安装';
+      err.classList.add('on');
+      btnGo.style.display = '';
+    }
+  } }, '立即安装并重启');
+  btnInstall.style.display = 'none';
+  refreshUI({ stage: 'idle', percent: 0 });
+  // 若之前已经在下载或已下载好，直接恢复进度
+  try {
+    const s0 = await ctx.api('/api/app/update/status');
+    if (s0 && s0.tag === info.tag && s0.stage !== 'idle') {
+      refreshUI(s0);
+      if (s0.stage === 'downloading') startPoll();
+    }
+  } catch { /* ignore */ }
+  const ret = await ctx.customModal({
+    title: 'Box3 Studio 更新', subtitle: info.name || '发现新版本可用', width: 600, body: box,
+    actions: (close) => { closeFn = close; return [btnLater, btnGo, btnDl, btnInstall]; },
+  });
+  closed = true; stopPoll();
+  return ret;
 }
 
 /* ------------------------------- 快捷键一览 ------------------------------- */
@@ -597,8 +691,8 @@ function initStatusExtras() {
 
   const net = ctx.h('span', { class: 'sb-item sb-net', id: 'sb-net', title: '本地服务状态' }, ctx.h('i', { class: 'net-dot' }), ctx.h('span', null, '服务'));
   const clock = ctx.h('span', { class: 'sb-item mono', id: 'sb-clock' }, fmtClock());
-  const update = ctx.h('button', { class: 'sb-update hidden', id: 'sb-update', title: '点击前往 GitHub Releases 下载' });
-  update.onclick = () => { const tag = latestRelease?.tag || ''; const url = latestRelease?.url || 'https://github.com/deepseekv5/box3-studio/releases'; if (tag) openUrl(url); };
+  const update = ctx.h('button', { class: 'sb-update hidden', id: 'sb-update', title: '点击更新 Box3 Studio' });
+  update.onclick = () => { if (latestRelease && latestRelease.updateAvailable) openUpdateDialog(latestRelease); else checkUpdate(true); };
 
   sbRight.append(ver, net, update, clock);
   setInterval(() => { clock.textContent = fmtClock(); }, 10000);
