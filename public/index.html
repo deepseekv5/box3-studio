@@ -65,6 +65,7 @@
     <symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H7a5 5 0 0 1-.9-9.92A6 6 0 0 1 17.8 8.6 4.5 4.5 0 0 1 17.5 19z"/></symbol>
   </svg>
 
   <div id="app">
@@ -77,6 +78,9 @@
         <span class="tb-sep"></span>
         <button class="tb-world" id="btn-world" title="世界 · 启动器：游玩地图 / 我的发布 / BoxPlay 账号">
           <svg class="ico" width="14" height="14"><use href="#i-gamepad"/></svg><span>世界</span>
+        </button>
+        <button class="tb-world tb-boxplay" id="btn-boxplay" title="BoxPlay 中心：账号体检 / 云端接管 / 项目工具 / 素材库 / CLI 命令">
+          <svg class="ico" width="14" height="14"><use href="#i-cloud"/></svg><span>BoxPlay</span>
         </button>
         <button id="proj-chip" class="proj-btn hidden" title="返回项目列表"></button>
       </div>
@@ -105,6 +109,9 @@
 
       <!-- 世界 · 启动器（游玩 / 我的发布 / 玩家资料 / 游戏设置） -->
       <section id="view-world" class="view hidden"></section>
+
+      <!-- BoxPlay 中心：账号体检 / 云端接管 / 项目工具 / 素材库 / 命令参考 -->
+      <section id="view-boxplay" class="view hidden"></section>
 
       <!-- 方块搭建 -->
       <section id="view-builder" class="view hidden">

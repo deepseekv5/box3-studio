@@ -357,6 +357,13 @@ function buildCommands() {
   // 导航
   add('导航', '首页 · 项目列表', '回到项目中心', '⌘⇧H', () => ctx.showHome(), { always: true });
   add('导航', '世界 · 启动器', '世界 / 我的发布 / 玩家资料', '⌘G', () => ctx.showWorld());
+  if (ctx.showBoxplay) {
+    add('导航', 'BoxPlay 中心', '账号体检 / 云端接管 / 项目工具 / 素材库 / CLI 命令', '', () => ctx.showBoxplay('account'), { always: true });
+    add('BoxPlay', '接管云端作品…', '输入作品 ID，新建本地工程并 boxplay link 关联', '', () => ctx.showBoxplay('cloud'), { always: true });
+    add('BoxPlay', '打开 BoxPlay 素材库', '搜索素材库模型并 assets add 进项目', '', () => ctx.showBoxplay('assets'), { always: true });
+    add('BoxPlay', 'BoxPlay CLI 命令参考', '内嵌 CLI 18 个命令与 Studio 对应入口', '', () => ctx.showBoxplay('commands'), { always: true });
+    if (st.project) add('BoxPlay', 'BoxPlay 项目工具', 'inspect / check --online / cover / delivery / SDK / dev 选项', '', () => ctx.showBoxplay('tools'));
+  }
   if (st.project) {
     const isMapP = isMap();
     const views = [['builder', '搭建'], ['code', '脚本'], ['voxa', isMapP ? '模型（地图模型）' : '模型（Voxa）']];

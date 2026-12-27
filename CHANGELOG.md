@@ -2,6 +2,34 @@
 
 所有重要改动都记录在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## v1.8.0 — 2026-12-27 · BoxPlay 中心（CLI 全功能 + 云端接管）
+
+### 新增 · BoxPlay 中心（顶栏「BoxPlay」/ 首页「接管云端作品」/ ⌘K）
+- 新视图 `view-boxplay`（`public/js/boxplay.js`）：五个分页「账号与体检 · 云端接管 · 项目工具 · 素材库 · 命令参考」，沿用石墨设计语言（`.bpx-*` 样式 400+ 行）
+- 顶栏新增「BoxPlay」按钮（云图标 `#i-cloud`）；首页入口卡改为 4 个（新增「接管云端作品」）；首页 / 世界 / 项目视图切换时正确隐藏该视图
+
+### 新增 · 云端接管（boxplay link）
+- 「云端接管」：输入 BoxPlay 作品 ID + 标题 + 模板 → 新建本地工程并写入 `boxplay.json` 的 `workId`，再跑 `boxplay link <workId>` 正式关联，随后自动 `boxplay sdk box3` + `npm install`，完成后直接打开工程；同一作品已关联过则直接打开已有工程
+- 「把当前项目关联到云端作品」：对已打开工程执行 `boxplay link`，改绑 / 首次关联都行
+- 本机云端作品列表 `GET /api/boxplay/cloud`：汇总各工程 `boxplay.json` 的 `workId`、神岛地图 `map/meta.json` 的 `boxplayWorkId` 与发布记录，显示标题 / 描述 / 标签 / 最近发布版本 / CI 交付状态，支持「打开工程 / 接管到本地 / 作品管理页（dao3.fun/works?plugin=ID）/ 复制 ID」
+- 接口：`POST /api/boxplay/takeover`、`POST /api/boxplay/link`
+
+### 新增 · CLI 全功能接入（18 个命令）
+- **账号与体检**：`status`（已登录 / 站点 / 到期 / 凭据存储 / 设备）、`check-update`（当前 / 最新版本 + 10 分钟缓存，`?force=1` 强刷）、`doctor [--online]`（CLI / SDK / Skills / protocol / 宿主机版本对比）、`setup`（一键安装 Skills / MCP / 全局 CLI，确认后作为后台任务运行）
+- **项目工具**：`inspect`（类型 / 框架 / 入口 / 路由 / 素材统计 / 诊断列表 / 推荐 boxplay.json 可复制）、`check dist --online`（digest / 大小 / 文件数 / 场景 / 平台能力 user·storage·leaderboards·multiplayer / 完整 JSON）、`sdk` 与 `sdk box3`、`delivery` / `delivery rotate` / `delivery revoke`、`link`
+- **封面**：`cover` 对话框 —— 标题 / 封面描述 / 素材说明文件 / 最多 3 张参考图（文件选择器）/ 2d·3d·自动 / 输出路径（默认 `public/boxplay-cover.webp`，校验必须在工程内）
+- **素材库**：`assets search`（关键词 / scope gallery·mine / category / limit 12 / cursor 加载更多），卡片展示 VOXA 预览图、作者、部件数、动作列表；「添加进项目」→ `assets add <id> --out public/assets/models/<label>.glb`
+- **导入 .boxproject**：选择文件 → `import --list-maps` 解析地图列表 → 勾选地图 / 入口地图 / 方块 schema（auto·current·legacy）/ 缺失地形选项 / 输出目录 → `import --out … --map … --entry-map …` + 自动 `npm install` → 完成后自动打开工程
+- **预览选项 dev**：勾选 `--with user,storage,leaderboards,multiplayer`、玩家数 `--players 1-8`、`--scene`、`--no-inspector`，选项记在 localStorage，一键带选项启动预览
+- **上传 / 检查**：`check` 支持 `--online / --notes`；`upload` 支持 `--publish / --notes`；Box3 工程顶栏「发布」统一打开发布对话框（版本号 / 更新说明 / 公开更新复选框 / 确认页 / 结果作品 ID 与试玩链接）
+- **命令参考**：BoxPlay 中心内置 CLI 命令总表（命令 · 说明 · Studio 对应入口）
+- 服务端：`runBoxplayCapture`（JSON 优先解析）、`boxplayCloudWorks`、`/api/boxplay/{cloud,doctor,check-update,setup,link,takeover,assets/search,import/scan,import/start}`、`/api/projects/:id/{inspect,check-online}`，扩展 `/run` 动作：`inspect · check-update · doctor · sdk · sdk-box3 · delivery · delivery-rotate · delivery-revoke · link · cover · assets-add`
+
+### 改进
+- `actionLabel` 覆盖全部新动作；`initStudio` 注入 `showBoxplay`；命令面板新增 BoxPlay 中心 / 接管云端作品 / 素材库 / 命令参考 / 项目工具
+- `scripts/verify.mjs` 纳入 `public/js/boxplay.js`
+- 官网与 README 同步 1.8.0，新增「BoxPlay 中心 · CLI 全功能与云端接管」特性卡
+
 ## v1.7.0 — 2026-12-27 · 专业工作台（100+ 项功能 / UI / 性能）
 
 ### 新增 · 工作台与命令面板

@@ -20,7 +20,7 @@ const CONFIG_DIR = path.join(HOME, '.box3-studio');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 const PUBLISH_DIR = path.join(CONFIG_DIR, 'publishes');
 const PUBLISH_FILE = path.join(CONFIG_DIR, 'publishes.json');
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 const REPO_URL = 'https://github.com/deepseekv5/box3-studio';
 const SITE_URL = 'https://deepseekv5.github.io/box3-studio/';
 const DEFAULT_WORKSPACE = process.env.BOX3_STUDIO_WORKSPACE || path.join(HOME, 'Documents', 'Box3Projects');
@@ -918,6 +918,76 @@ function boxplayStatus() {
     });
   });
 }
+/* ---------------- 1.8.0：BoxPlay CLI 辅助（同步捕获 / 云端作品索引） ---------------- */
+let bpUpdateCache = { at: 0, data: null };
+/** 同步执行一次内嵌 CLI（JSON 优先解析），用于体检 / 素材搜索 / 关联 / 导入扫描等短命令 */
+function runBoxplayCapture(args, opts = {}) {
+  return new Promise((resolve) => {
+    let s;
+    try { s = boxplayArgs(args); } catch (e) { const m = String((e && e.message) || e); return resolve({ ok: false, code: -1, stdout: '', stderr: m, json: null, error: m, tail: m }); }
+    execFile(s.cmd, s.args, {
+      cwd: opts.cwd || ROOT,
+      env: { ...childEnv(), BOXPLAY_NO_OPEN: '1', BOXPLAY_NO_UPDATE_CHECK: '1', NO_COLOR: '1', FORCE_COLOR: '0' },
+      timeout: opts.timeout || 45000, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
+    }, (err, stdout, stderr) => {
+      const out = String(stdout || ''); const errS = String(stderr || '');
+      let json = null;
+      try { json = JSON.parse(out.trim()); } catch { /* 非 JSON */ }
+      if (!json) {
+        const i = out.indexOf('{'); const j = out.lastIndexOf('}');
+        if (i >= 0 && j > i) { try { json = JSON.parse(out.slice(i, j + 1)); } catch { /* ignore */ } }
+      }
+      const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
+      let error = '';
+      if (json && json.error) error = json.error.message || json.error.code || (typeof json.error === 'string' ? json.error : '');
+      if (!error && err) error = (errS || err.message || '').trim().split(/\r?\n/).filter(Boolean).pop() || ('退出码 ' + code);
+      resolve({ ok: code === 0 && !(json && json.ok === false), code, stdout: out, stderr: errS, json, error: error || undefined, tail: (out || errS).trim().slice(-4000) });
+    });
+  });
+}
+function readBoxplayJson(projectDir) {
+  try { const j = JSON.parse(fs.readFileSync(path.join(projectDir, 'boxplay.json'), 'utf8')); return j && typeof j === 'object' ? j : {}; } catch { return {}; }
+}
+function writeBoxplayJson(projectDir, obj) {
+  try { fs.writeFileSync(path.join(projectDir, 'boxplay.json'), JSON.stringify(obj, null, 2) + '\n'); return true; } catch { return false; }
+}
+function cleanWorkId(v) { const s = String(v || '').trim(); return /^[A-Za-z0-9_-]{6,80}$/.test(s) ? s : ''; }
+/** 汇总本机已知的云端作品：工程 boxplay.json 的 workId + 发布记录里的 workId */
+function boxplayCloudWorks() {
+  const cfg = loadConfig();
+  const byId = new Map();
+  for (const p of cfg.projects) {
+    const bj = readBoxplayJson(p.path);
+    let wid = cleanWorkId(bj.workId);
+    // 神岛地图工程的 boxplayWorkId 记在 map/meta.json 里
+    try { const mm = JSON.parse(fs.readFileSync(path.join(p.path, 'map', 'meta.json'), 'utf8')); if (!wid) wid = cleanWorkId(mm && mm.boxplayWorkId); } catch { /* ignore */ }
+    if (!wid) continue;
+    const md = bj.metadata || {};
+    let kind = 'box3';
+    try {
+      const meta = JSON.parse(fs.readFileSync(path.join(p.path, 'map', 'meta.json'), 'utf8'));
+      if (meta && meta.kind === 'godao-map') kind = 'map';
+    } catch { /* ignore */ }
+    const dl = bj.delivery && typeof bj.delivery === 'object' ? bj.delivery : null;
+    byId.set(wid, {
+      workId: wid, title: md.title || p.name || path.basename(p.path), description: md.description || '', tags: Array.isArray(md.tags) ? md.tags : [],
+      cover: md.cover || null, projectId: hashId(p.path), projectTitle: p.name || path.basename(p.path), projectKind: kind,
+      delivery: dl ? { provider: dl.provider || dl.ci || 'ci', branch: dl.branch || '', repo: dl.repo || dl.repository || '' } : null,
+      updatedAt: p.lastOpenedAt || p.addedAt || 0, lastPublish: null,
+    });
+  }
+  for (const r of loadPublishes()) {
+    const wid = cleanWorkId(r.workId);
+    if (!wid) continue;
+    const cur = byId.get(wid) || { workId: wid, title: r.title || '', description: r.notes || '', tags: [], cover: null, projectId: null, projectTitle: null, projectKind: r.kind || 'box3', delivery: null, updatedAt: r.at || 0, lastPublish: null };
+    const lp = { version: r.version || '', at: r.at || 0, published: !!r.published, playUrl: r.playUrl || '', manageUrl: r.manageUrl || '', dir: r.dir || '' };
+    if (!cur.lastPublish || (lp.at || 0) > (cur.lastPublish.at || 0)) cur.lastPublish = lp;
+    if (!cur.title && r.title) cur.title = r.title;
+    byId.set(wid, cur);
+  }
+  return [...byId.values()].sort((a, b) => (b.lastPublish?.at || 0) - (a.lastPublish?.at || 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
 /** 发起 BoxPlay 设备授权登录（BOXPLAY_NO_OPEN=1：不在外部浏览器打开，URL 交给客户端内嵌窗口） */
 let bpLoginState = null;
 function boxplayLoginStart() {
@@ -1556,6 +1626,142 @@ const server = http.createServer(async (req, res) => {
       try { const s = boxplayArgs(['logout']); spawnSync(s.cmd, s.args, { env: childEnv(), timeout: 20000, encoding: 'utf8' }); } catch { /* ignore */ }
       return ok(res, await boxplayStatus());
     }
+
+    /* ---------------- 1.8.0：BoxPlay CLI 全功能（体检 / 云端接管 / 素材库 / 交付 / 导入） ---------------- */
+    if (req.method === 'GET' && p === '/api/boxplay/cloud') {
+      return ok(res, { status: await boxplayStatus(), works: boxplayCloudWorks() });
+    }
+    if (req.method === 'GET' && p === '/api/boxplay/doctor') {
+      const q = new URL(req.url, 'http://127.0.0.1');
+      const pid = q.searchParams.get('projectId');
+      let cwd = ROOT;
+      if (pid) { try { cwd = getProject(pid).path; } catch { /* 用根目录 */ } }
+      const args = ['doctor'];
+      if (q.searchParams.get('online') === '1') args.push('--online');
+      const r = await runBoxplayCapture(args, { cwd, timeout: 60000 });
+      return ok(res, { ok: r.ok, result: r.json, error: r.error || null, tail: r.json ? '' : (r.tail || '').slice(-2000) });
+    }
+    if (req.method === 'GET' && p === '/api/boxplay/check-update') {
+      const force = /[?&]force=1/.test(req.url);
+      if (!bpUpdateCache.data || force || Date.now() - bpUpdateCache.at > 10 * 60 * 1000) {
+        const r = await runBoxplayCapture(['check-update'], { timeout: 25000 });
+        bpUpdateCache = { at: Date.now(), data: r.json || { error: r.error || r.tail || '检查更新失败', currentVersion: boxplayVersion(), latestVersion: '', updateAvailable: false } };
+      }
+      return ok(res, { ...bpUpdateCache.data, currentVersion: bpUpdateCache.data.currentVersion || boxplayVersion() });
+    }
+    if (req.method === 'POST' && p === '/api/boxplay/setup') {
+      let s;
+      try { s = boxplayArgs(['setup']); } catch (e) { return fail(res, 500, '内嵌 CLI 不可用：' + (e.message || e)); }
+      const job = startJob('boxplay', 'boxplay-setup', [{ label: 'boxplay setup（安装 Skills / MCP / CLI 入口）', cmd: s.cmd, args: s.args, cwd: HOME, stopOnError: false }]);
+      pushEvent('boxplay', '运行 boxplay setup（安装 Skills / MCP / CLI）');
+      return ok(res, { jobId: job.id });
+    }
+    if (req.method === 'POST' && p === '/api/boxplay/link') {
+      const b = await readBody(req);
+      const wid = cleanWorkId(b.workId);
+      if (!wid) return fail(res, 400, '作品 ID 格式不对（应形如 4d1d66dd-16b8-418d-9872-6188f9c6bf8e）');
+      let project;
+      try { project = getProject(b.projectId); } catch (e) { return fail(res, 404, (e && e.message) || '项目不存在'); }
+      const r = await runBoxplayCapture(['link', wid], { cwd: project.path, timeout: 30000 });
+      if (!r.ok) return fail(res, 502, '关联失败：' + (r.error || r.tail || '请检查作品 ID 与 BoxPlay 登录状态'));
+      const bj = readBoxplayJson(project.path);
+      if (bj.workId !== wid) { bj.workId = wid; writeBoxplayJson(project.path, bj); }
+      pushEvent('boxplay', `项目「${projectSummary(project).title}」已关联云端作品 ${wid}`, { projectId: project.id });
+      return ok(res, { ok: true, workId: wid, output: (r.stdout || '').trim().slice(0, 300) || 'Linked the BoxPlay work.' });
+    }
+    if (req.method === 'POST' && p === '/api/boxplay/takeover') {
+      const b = await readBody(req);
+      const wid = cleanWorkId(b.workId);
+      if (!wid) return fail(res, 400, '请输入 BoxPlay 作品 ID（形如 4d1d66dd-16b8-418d-9872-6188f9c6bf8e）');
+      const cfg = loadConfig();
+      const existing = cfg.projects.find((pp) => cleanWorkId(readBoxplayJson(pp.path).workId) === wid);
+      if (existing) return ok(res, { existing: projectSummary(existing), workId: wid });
+      const title = String(b.title || '').trim().slice(0, 60) || ('云端作品 ' + wid.slice(0, 8));
+      const parent = b.parentDir && fs.existsSync(b.parentDir) ? b.parentDir : cfg.workspace;
+      fs.mkdirSync(parent, { recursive: true });
+      const baseName = safeFileName(title) || 'boxplay-work';
+      let dir = path.join(parent, baseName); let n = 2;
+      while (fs.existsSync(dir)) { dir = path.join(parent, `${baseName}-${n++}`); }
+      const pkgName = slugifyPkg(title, 'box3-cloud-' + Date.now().toString(36));
+      const tplId = listTemplates().some((x) => x.id === b.template) ? b.template : 'box3-starter';
+      try { writeTemplateProject(dir, { name: path.basename(dir), title, pkgName }, tplId); } catch (e) { return fail(res, 500, '写入模板失败: ' + e.message); }
+      const bj = readBoxplayJson(dir);
+      bj.workId = wid;
+      bj.metadata = Object.assign({}, bj.metadata || {}, { title, description: String(b.description || '').trim().slice(0, 300) || (title + ' · 从 BoxPlay 云端接管') });
+      if (Array.isArray(b.tags) && b.tags.length) bj.metadata.tags = b.tags.map((t) => String(t).trim().slice(0, 20)).filter(Boolean).slice(0, 8);
+      writeBoxplayJson(dir, bj);
+      const item = registerProject(dir);
+      const lr = await runBoxplayCapture(['link', wid], { cwd: dir, timeout: 30000 });
+      const bj2 = readBoxplayJson(dir);
+      if (bj2.workId !== wid) { bj2.workId = wid; writeBoxplayJson(dir, bj2); }
+      let jobId = null;
+      try {
+        const s = boxplayArgs(['sdk', 'box3']);
+        jobId = startJob(item.id, 'create', [
+          { label: '安装 @boxplay/box3 与 @boxplay/sdk（boxplay sdk box3）', cmd: s.cmd, args: s.args, cwd: dir },
+          npmStep('安装其余依赖（内嵌 npm install）', ['install', '--no-audit', '--no-fund'], dir),
+        ]).id;
+      } catch { /* 依赖安装失败不影响接管 */ }
+      pushEvent('boxplay', `从云端接管作品「${title}」（${wid}）→ 本地工程 ${path.basename(dir)}`, { projectId: item.id });
+      return ok(res, { project: projectSummary(item), workId: wid, linked: !!lr.ok, linkMessage: lr.ok ? '' : (lr.error || '关联将在下一次上传时校验'), jobId });
+    }
+    if (req.method === 'POST' && p === '/api/boxplay/assets/search') {
+      const b = await readBody(req);
+      const kw = String(b.query || '').trim().split(/\s+/).filter(Boolean).slice(0, 6).map((x) => x.replace(/[^\w\u4e00-\u9fa5.-]/g, '').slice(0, 40)).filter(Boolean);
+      const args = ['assets', 'search', ...kw];
+      if (b.scope === 'mine') args.push('--scope', 'mine');
+      if (b.category && /^[a-z-]{2,30}$/.test(String(b.category))) args.push('--category', String(b.category));
+      args.push('--limit', String(Math.max(1, Math.min(18, Number(b.limit) || 12))));
+      if (b.cursor && /^[A-Za-z0-9_=/+.-]{1,240}$/.test(String(b.cursor))) args.push('--cursor', String(b.cursor));
+      const r = await runBoxplayCapture(args, { timeout: 45000 });
+      if (!r.json) return fail(res, 502, '素材搜索失败：' + (r.error || r.tail || '无返回'));
+      const j = r.json;
+      const models = (Array.isArray(j.models) ? j.models : []).map((mm) => ({
+        id: mm.id, shortId: mm.shortId || '', label: mm.label || '', description: mm.description || '', category: mm.category || '', format: mm.format || '',
+        parts: mm.parts || 0, motions: (mm.motions || []).map((x) => x.name || x.id).slice(0, 8), canImport: mm.canImport !== false,
+        author: mm.author ? { name: mm.author.name || '', handle: mm.author.handle || '', official: !!mm.author.official } : null,
+        modelUrl: mm.modelUrl || '', previewUrl: mm.previewUrl || '',
+      }));
+      return ok(res, { models, total: Number.isFinite(j.total) ? j.total : models.length, nextCursor: j.nextCursor || null });
+    }
+    if (req.method === 'POST' && p === '/api/boxplay/import/scan') {
+      const b = await readBody(req);
+      const file = b.file ? path.resolve(String(b.file)) : '';
+      if (!file || !fs.existsSync(file)) return fail(res, 400, '找不到 .boxproject 文件');
+      const r = await runBoxplayCapture(['import', file, '--list-maps'], { timeout: 90000 });
+      if (!r.ok) return fail(res, 502, '读取 .boxproject 失败：' + (r.error || r.tail || ''));
+      return ok(res, { file, maps: r.json ? (Array.isArray(r.json.maps) ? r.json.maps : r.json) : null, raw: r.json ? '' : (r.stdout || '').trim().slice(-6000) });
+    }
+    if (req.method === 'POST' && p === '/api/boxplay/import/start') {
+      const b = await readBody(req);
+      const file = b.file ? path.resolve(String(b.file)) : '';
+      if (!file || !fs.existsSync(file)) return fail(res, 400, '找不到 .boxproject 文件');
+      const cfg = loadConfig();
+      const base = safeFileName(b.name || path.basename(file).replace(/\.boxproject$/i, '')) || 'imported-map';
+      let outDir;
+      if (b.outDir) outDir = path.resolve(String(b.outDir));
+      else {
+        outDir = path.join(cfg.workspace, base);
+        let n = 2;
+        while (fs.existsSync(outDir) && n < 60) outDir = path.join(cfg.workspace, `${base}-${n++}`);
+      }
+      fs.mkdirSync(path.dirname(outDir), { recursive: true });
+      const args = ['import', file, '--out', outDir];
+      const maps = Array.isArray(b.maps) ? b.maps.map((x) => String(x)).filter((x) => /^[A-Za-z0-9_.:-]{1,100}$/.test(x)).slice(0, 60) : [];
+      for (const mid of maps) args.push('--map', mid);
+      if (b.entryMap && /^[A-Za-z0-9_.:-]{1,100}$/.test(String(b.entryMap))) args.push('--entry-map', String(b.entryMap));
+      if (b.blockSchema === 'current' || b.blockSchema === 'legacy') args.push('--block-schema', b.blockSchema);
+      if (b.allowMissingTerrain) args.push('--allow-missing-terrain');
+      let s;
+      try { s = boxplayArgs(args); } catch (e) { return fail(res, 500, '内嵌 CLI 不可用：' + (e.message || e)); }
+      const job = startJob('import', 'boxplay-import', [
+        { label: '导入 .boxproject（boxplay import）', cmd: s.cmd, args: s.args, cwd: path.dirname(outDir) },
+        npmStep('安装依赖（内嵌 npm install）', ['install', '--no-audit', '--no-fund'], outDir, { stopOnError: false }),
+      ]);
+      pushEvent('boxplay', `导入 .boxproject → ${outDir}`);
+      return ok(res, { jobId: job.id, outDir });
+    }
+
     /* ---------------- 发布到 BoxPlay（boxplay upload → 确认 → 作品 / 公开更新） ---------------- */
     if (req.method === 'POST' && p === '/api/boxplay-publish') {
       const b = await readBody(req);
@@ -1722,6 +1928,16 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method === 'GET' && sub === '/stats') {
         try { return ok(res, { stats: projectStats(project) }); } catch (e) { return fail(res, 500, e.message || String(e)); }
+      }
+      if (req.method === 'POST' && sub === '/inspect') {
+        const r = await runBoxplayCapture(['inspect'], { cwd: project.path, timeout: 60000 });
+        if (!r.json) return fail(res, 502, '项目体检失败：' + (r.error || r.tail || '未返回结果'));
+        return ok(res, { inspect: r.json, ok: r.ok, error: r.error || null });
+      }
+      if (req.method === 'POST' && sub === '/check-online') {
+        const r = await runBoxplayCapture(['check', 'dist', '--online'], { cwd: project.path, timeout: 90000 });
+        if (!r.json) return fail(res, 502, '在线检查失败：' + (r.error || r.tail || '未返回结果'));
+        return ok(res, { check: r.json, ok: r.ok });
       }
       if (req.method === 'POST' && sub === '/reveal') {
         revealPath(project.path);
@@ -2092,14 +2308,80 @@ const server = http.createServer(async (req, res) => {
             { label: '检查构建（boxplay check dist）', cmd: c1.cmd, args: c1.args, cwd: project.path, stopOnError: false },
           ]);
         } else if (action === 'check') {
-          const c1 = bp(['check', 'dist']);
-          job = startJob(project.id, action, [{ label: 'boxplay check dist', cmd: c1.cmd, args: c1.args, cwd: project.path }]);
+          const cArgs = ['check', 'dist'];
+          if (b.online) cArgs.push('--online');
+          if (b.notes && String(b.notes).trim()) cArgs.push('--notes', String(b.notes).trim().slice(0, 500));
+          const c1 = bp(cArgs);
+          job = startJob(project.id, action, [{ label: 'boxplay ' + cArgs.join(' '), cmd: c1.cmd, args: c1.args, cwd: project.path }]);
         } else if (action === 'dev') {
-          const c1 = bp(['dev', 'dist']);
-          job = startJob(project.id, action, [{ label: 'boxplay dev dist', cmd: c1.cmd, args: c1.args, cwd: project.path, longRunning: true }]);
+          const dArgs = ['dev', 'dist'];
+          const WITH_OK = new Set(['user', 'storage', 'leaderboards', 'multiplayer']);
+          const withs = Array.isArray(b.with) ? b.with.map((x) => String(x)).filter((x) => WITH_OK.has(x)) : [];
+          if (withs.length) dArgs.push('--with', [...new Set(withs)].join(','));
+          const players = Number(b.players);
+          if (Number.isInteger(players) && players >= 1 && players <= 8 && players !== 1) dArgs.push('--players', String(players));
+          if (b.scene && /^[A-Za-z0-9_][A-Za-z0-9_./-]{0,79}$/.test(String(b.scene)) && !String(b.scene).includes('..')) dArgs.push('--scene', String(b.scene));
+          if (b.noInspector) dArgs.push('--no-inspector');
+          const c1 = bp(dArgs);
+          job = startJob(project.id, action, [{ label: 'boxplay ' + dArgs.join(' '), cmd: c1.cmd, args: c1.args, cwd: project.path, longRunning: true }]);
         } else if (action === 'upload') {
-          const c1 = bp(['upload', 'dist']);
-          job = startJob(project.id, action, [{ label: 'boxplay upload dist', cmd: c1.cmd, args: c1.args, cwd: project.path }]);
+          const uArgs = ['upload', 'dist'];
+          if (b.publish) uArgs.push('--publish');
+          if (b.notes && String(b.notes).trim()) uArgs.push('--notes', String(b.notes).trim().slice(0, 500));
+          const c1 = bp(uArgs);
+          job = startJob(project.id, action, [{ label: 'boxplay ' + uArgs.join(' '), cmd: c1.cmd, args: c1.args, cwd: project.path }]);
+        } else if (action === 'inspect') {
+          const c1 = bp(['inspect']);
+          job = startJob(project.id, action, [{ label: 'boxplay inspect', cmd: c1.cmd, args: c1.args, cwd: project.path }]);
+        } else if (action === 'check-update') {
+          const c1 = bp(['check-update']);
+          job = startJob(project.id, action, [{ label: 'boxplay check-update', cmd: c1.cmd, args: c1.args, cwd: project.path, stopOnError: false }]);
+        } else if (action === 'doctor') {
+          const c1 = bp(b.online ? ['doctor', '--online'] : ['doctor']);
+          job = startJob(project.id, action, [{ label: b.online ? 'boxplay doctor --online' : 'boxplay doctor', cmd: c1.cmd, args: c1.args, cwd: project.path, stopOnError: false }]);
+        } else if (action === 'sdk' || action === 'sdk-box3') {
+          const c1 = bp(action === 'sdk-box3' ? ['sdk', 'box3'] : ['sdk']);
+          job = startJob(project.id, action, [{ label: 'boxplay ' + (action === 'sdk-box3' ? 'sdk box3' : 'sdk'), cmd: c1.cmd, args: c1.args, cwd: project.path }]);
+        } else if (action === 'delivery' || action === 'delivery-rotate' || action === 'delivery-revoke') {
+          const dArgs = action === 'delivery' ? ['delivery'] : (action === 'delivery-rotate' ? ['delivery', 'rotate'] : ['delivery', 'revoke']);
+          const c1 = bp(dArgs);
+          job = startJob(project.id, action, [{ label: 'boxplay ' + dArgs.join(' '), cmd: c1.cmd, args: c1.args, cwd: project.path, stopOnError: false }]);
+        } else if (action === 'link') {
+          const wid = cleanWorkId(b.workId);
+          if (!wid) return fail(res, 400, '作品 ID 格式不对');
+          const c1 = bp(['link', wid]);
+          job = startJob(project.id, action, [{ label: 'boxplay link ' + wid, cmd: c1.cmd, args: c1.args, cwd: project.path }]);
+        } else if (action === 'cover') {
+          const cArgs = ['cover'];
+          const title = String(b.title || '').trim().slice(0, 80);
+          if (title) cArgs.push(title);
+          if (b.description && String(b.description).trim()) cArgs.push('--description', String(b.description).trim().slice(0, 600));
+          if (b.content && String(b.content).trim()) {
+            const cf = path.resolve(String(b.content));
+            if (!fs.existsSync(cf)) return fail(res, 400, '素材说明文件不存在：' + cf);
+            cArgs.push('--content', cf);
+          }
+          const refs = (Array.isArray(b.refs) ? b.refs : []).map((x) => String(x)).filter(Boolean).slice(0, 3).map((x) => path.resolve(x)).filter((x) => fs.existsSync(x));
+          for (const rf of refs) cArgs.push('--ref', rf);
+          if (b.dimension === '2d' || b.dimension === '3d') cArgs.push('--dimension', b.dimension);
+          let outRel = String(b.out || '').trim() || 'public/boxplay-cover.webp';
+          outRel = outRel.replace(/\\/g, '/').replace(/^\/+/, '');
+          if (outRel.includes('..')) return fail(res, 400, '封面输出路径不合法');
+          const outAbs = path.resolve(project.path, outRel);
+          if (!outAbs.startsWith(path.resolve(project.path) + path.sep)) return fail(res, 400, '封面输出路径必须在项目目录内');
+          cArgs.push('--out', outAbs);
+          const c1 = bp(cArgs);
+          job = startJob(project.id, action, [{ label: 'boxplay cover', cmd: c1.cmd, args: c1.args, cwd: project.path }]);
+        } else if (action === 'assets-add') {
+          const id = String(b.id || '').trim();
+          if (!/^[A-Za-z0-9_-]{4,80}$/.test(id)) return fail(res, 400, '素材 ID 不合法');
+          let outRel = String(b.out || '').trim() || ('public/assets/models/' + (String(b.label || 'model').replace(/[^\w.-]/g, '_').slice(0, 40) || 'model') + '.glb');
+          outRel = outRel.replace(/\\/g, '/').replace(/^\/+/, '');
+          if (outRel.includes('..') || !/^[\w./-]{1,200}$/.test(outRel)) return fail(res, 400, '素材输出路径不合法');
+          const outAbs = path.resolve(project.path, outRel);
+          if (!outAbs.startsWith(path.resolve(project.path) + path.sep)) return fail(res, 400, '素材输出路径必须在项目目录内');
+          const c1 = bp(['assets', 'add', id, '--out', outAbs]);
+          job = startJob(project.id, action, [{ label: 'boxplay assets add ' + id.slice(0, 12), cmd: c1.cmd, args: c1.args, cwd: project.path }]);
         } else if (action === 'vite-dev') {
           job = startJob(project.id, action, [npmStep('vite dev', ['run', 'dev', '--', '--host', '127.0.0.1'], project.path, { longRunning: true })]);
         } else if (action === 'voxa-preview') {

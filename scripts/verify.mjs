@@ -56,7 +56,7 @@ for (const f of jsonTargets) {
 
 /* 4. 关键文件存在性 */
 for (const f of [
-  'public/index.html', 'public/styles.css', 'public/js/app.js', 'public/js/studio.js', 'public/js/icons.js',
+  'public/index.html', 'public/styles.css', 'public/js/app.js', 'public/js/studio.js', 'public/js/boxplay.js', 'public/js/icons.js',
   'public/play/index.html', 'public/play/play.css', 'public/play/play-boot.js',
   'win/main.js', 'scripts/build-win.mjs', 'README.md',
   '.github/workflows/ci.yml', '.github/workflows/pages.yml', '.github/workflows/release.yml',

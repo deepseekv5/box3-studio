@@ -7,6 +7,7 @@ import { voxaView } from './voxa.js';
 import { audioView, uiView, weatherView, mapModelsView } from './map-panels.js';
 import { runtimeView } from './runtime.js';
 import { worldView } from './world.js';
+import { boxplayView } from './boxplay.js';
 import { initStudio } from './studio.js';
 
 const state = {
@@ -50,7 +51,7 @@ async function init() {
   await showHome();
   initStudio({
     state, api, h, clear, icon, toast, customModal, confirmModal, promptModal,
-    showHome, showWorld, showView, openProject, openCodeAt,
+    showHome, showWorld, showView, openProject, openCodeAt, showBoxplay,
     openPublishDialog: () => openPublishDialog(),
     openPreviewOrRun: () => $('btn-preview')?.click(),
     runAction: (action, extra) => runAction(action, extra),
@@ -78,6 +79,7 @@ function bindTopbar() {
   $('proj-chip').onclick = () => goHome();
   document.querySelectorAll('.vtab').forEach((b) => { b.onclick = () => showView(b.dataset.view); });
   $('btn-world').onclick = () => showWorld();
+  if ($('btn-boxplay')) $('btn-boxplay').onclick = () => showBoxplay();
   $('btn-build').onclick = () => runAction('build');
   $('btn-preview').onclick = () => {
     if (!state.project) return;
@@ -86,19 +88,7 @@ function bindTopbar() {
   };
   $('btn-publish').onclick = async () => {
     if (!state.project) return;
-    if (isMapProject()) { openPublishDialog(); return; }
-    const pid = state.project.id;
-    const ok = await confirmModal('发布到 BoxPlay', '将执行 boxplay upload dist。\n首次上传会创建 BoxPlay 作品并在浏览器打开确认页。\n发布完成后会记入「世界 · 我的发布」。\n\n确定发布吗？', '发布', false);
-    if (!ok) return;
-    if (!fsHasDist()) {
-      const c = await confirmModal('还没有构建产物', '先执行「构建」（npm run build），构建成功后再发布？', '先构建', false);
-      if (!c) return;
-      await runAction('build', {}, true);
-    }
-    const job = await runAction('upload');
-    if (job && job.status === 'done') {
-      try { await api(`/api/projects/${pid}/publish`, { method: 'POST', body: { mode: 'boxplay', version: '1.0.0' } }); } catch { /* ignore */ }
-    }
+    openPublishDialog();
   };
   $('log-toggle').onclick = () => setLogCollapsed(!state.logCollapsed);
   $('log-clear').onclick = () => { $('log-body').innerHTML = ''; state.logRendered = 0; state.logJobId = null; };
@@ -182,6 +172,7 @@ async function showHome() {
   $('top-actions').classList.add('hidden');
   for (const v of ALL_VIEWS) $('view-' + v).classList.add('hidden');
   $('view-world').classList.add('hidden');
+  $('view-boxplay').classList.add('hidden');
   $('view-home').classList.remove('hidden');
   await refreshConfig();
   updateStatusBar();
@@ -196,6 +187,7 @@ function showWorld(tab) {
   state.view = 'world';
   $('view-home').classList.add('hidden');
   for (const v of ALL_VIEWS) $('view-' + v).classList.add('hidden');
+  $('view-boxplay').classList.add('hidden');
   $('view-world').classList.remove('hidden');
   $('view-tabs').classList.add('hidden');
   $('top-actions').classList.add('hidden');
@@ -208,6 +200,49 @@ function showWorld(tab) {
     openFolder: () => pickAndOpenFolder(),
   });
   worldView.show(tab || worldView.tab || 'worlds');
+}
+
+/* ------------------------------ BoxPlay 中心 ------------------------------ */
+function boxplayCtx() {
+  return {
+    state,
+    goHome: () => goHome(),
+    exitBoxplay: () => exitBoxplay(),
+    openProject: (id) => openProject(id),
+    showWorld: (tab) => showWorld(tab),
+    runAction: (action, extra) => runAction(action, extra, true),
+    openPublishDialog: () => openPublishDialog(),
+    refreshConfig: () => refreshConfig(),
+  };
+}
+function showBoxplay(tab) {
+  if (state.view === 'builder' && builder.isVisible()) builder.flush && builder.flush();
+  if (state.view === 'builder') builder.hide();
+  if (state.view === 'voxa') { if (isMapProject()) mapModelsView.hide(); else voxaView.hide(); }
+  if (state.view === 'audio') audioView.hide();
+  if (state.view === 'ui') uiView.hide();
+  if (state.view === 'weather') weatherView.hide();
+  runtimeView.exit(true);
+  state.view = 'boxplay';
+  $('view-home').classList.add('hidden');
+  $('view-world').classList.add('hidden');
+  for (const v of ALL_VIEWS) $('view-' + v).classList.add('hidden');
+  $('view-boxplay').classList.remove('hidden');
+  $('view-tabs').classList.add('hidden');
+  $('top-actions').classList.add('hidden');
+  $('proj-chip').classList.add('hidden');
+  updateStatusBar();
+  boxplayView.mount(boxplayCtx());
+  boxplayView.show(tab || boxplayView.tab || 'account');
+}
+function exitBoxplay() {
+  if (state.project) {
+    $('proj-chip').classList.remove('hidden');
+    $('view-tabs').classList.remove('hidden');
+    $('top-actions').classList.remove('hidden');
+    state.view = 'boxplay';
+    showView('builder');
+  } else goHome();
 }
 
 function goHome() {
@@ -369,6 +404,11 @@ function renderHome() {
       h('button', { class: 'hm-act', onclick: () => pickAndImportMapZip() },
         h('span', { class: 'hm-act-ico' }, icon('upload', 17)),
         h('span', { class: 'hm-act-txt' }, h('b', null, '导入神岛地图'), h('small', null, '神岛 / DAO3 导出包 .zip，自动解析 voxel-sparse.gz')),
+        h('span', { class: 'hm-act-go' }, icon('chevron-right', 13)),
+      ),
+      h('button', { class: 'hm-act', onclick: () => showBoxplay('cloud') },
+        h('span', { class: 'hm-act-ico' }, icon('cloud', 17)),
+        h('span', { class: 'hm-act-txt' }, h('b', null, '接管云端作品'), h('small', null, 'BoxPlay 中心：云端接管 · 体检 · 素材库 · 封面 · CI 交付')),
         h('span', { class: 'hm-act-go' }, icon('chevron-right', 13)),
       ),
     ),
@@ -560,6 +600,7 @@ function showView(view) {
   if (prev === 'weather') weatherView.hide();
   state.view = view;
   $('view-world').classList.add('hidden');
+  $('view-boxplay').classList.add('hidden');
   $('view-home').classList.add('hidden');
   document.querySelectorAll('.vtab').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   for (const v of ALL_VIEWS) $('view-' + v).classList.toggle('hidden', true);
@@ -602,7 +643,13 @@ async function runAction(action, extra = {}, silent = false) {
 }
 
 function actionLabel(a) {
-  return ({ build: '构建', check: '检查', dev: '预览', upload: '发布', install: '安装依赖', create: '创建项目', 'voxa-preview': 'voxa preview', 'voxa-export': 'voxa export', 'voxa-upload': 'voxa upload' })[a] || a;
+  return ({
+    build: '构建', check: '检查', dev: '预览', upload: '发布', install: '安装依赖', create: '创建项目',
+    'voxa-preview': 'voxa preview', 'voxa-export': 'voxa export', 'voxa-upload': 'voxa upload',
+    inspect: '项目体检', 'check-update': '检查 CLI 更新', doctor: 'CLI 体检', sdk: '更新 SDK', 'sdk-box3': '更新 SDK（Box3）',
+    delivery: 'CI 交付', 'delivery-rotate': '更换交付密钥', 'delivery-revoke': '解除交付', link: '关联云端作品',
+    cover: '生成封面', 'assets-add': '添加素材', 'boxplay-setup': '安装 Skills / MCP', 'boxplay-import': '导入 .boxproject',
+  })[a] || a;
 }
 
 /* ------------------------------ 发布到 BoxPlay ------------------------------ */
