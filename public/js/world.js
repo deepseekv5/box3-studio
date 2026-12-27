@@ -451,11 +451,11 @@ export const worldView = {
       h('header', { class: 'wv-head' }, h('h2', null, '游戏设置')),
       h('div', { class: 'wv-set-card' },
         h('div', { class: 'wv-set-title' }, '关于 Box3 Studio'),
-        row('版本', 'v' + (c.version || '1.4.0'), true),
+        row('版本', 'v' + (c.version || '1.6.0'), true),
         row('平台', platformName),
         row('运行内核', isElectron ? 'Electron · Chromium（Chrome 内核）' : '浏览器内核'),
         row('BoxPlay CLI', bpTxt, true),
-        row('Node.js', c.node || '—', true),
+        row('运行环境', (c.builtinRuntime ? '内置 Node v' : 'Node v') + (c.node || '—') + (c.npmBundled ? ' · 内嵌 npm · 无需安装任何依赖' : ''), true),
       ),
       h('div', { class: 'wv-set-card' },
         h('div', { class: 'wv-set-title' }, '工作区'),
@@ -469,7 +469,22 @@ export const worldView = {
         row('语言', '简体中文'),
       ),
       h('div', { class: 'wv-set-acts' },
-        h('button', { class: 'btn accent sm', onclick: () => toast(`当前已是最新版本 v${c.version || '1.4.0'}`, 'ok') }, icon('refresh', 12), h('span', null, '检查更新')),
+        h('button', { class: 'btn accent sm', onclick: async (e) => {
+          const b = e.currentTarget; if (b.dataset.busy) return; b.dataset.busy = '1';
+          const old = b.querySelector('span'); if (old) old.textContent = '检查中…';
+          try {
+            const r = await fetch('https://api.github.com/repos/deepseekv5/box3-studio/releases/latest', { headers: { accept: 'application/vnd.github+json' } });
+            const j = await r.json();
+            const latest = String(j.tag_name || '').replace(/^v/, '');
+            const cur = String(c.version || '0');
+            const cmp = (a, b2) => { const pa = a.split('.').map(Number), pb = b2.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0); } return 0; };
+            if (latest && cmp(latest, cur) > 0) {
+              toast(`发现新版本 v${latest}，已打开 GitHub Release`, 'ok');
+              try { window.open(j.html_url, '_blank'); } catch { /* ignore */ }
+            } else toast(`当前已是最新版本 v${cur}`, 'ok');
+          } catch { toast('检查更新失败：无法连接 GitHub', 'err'); }
+          finally { delete b.dataset.busy; if (old) old.textContent = '检查更新'; }
+        } }, icon('refresh', 12), h('span', null, '检查更新')),
         h('button', { class: 'btn ghost sm', onclick: () => this.cb.goHome && this.cb.goHome() }, icon('folder', 12), h('span', null, '回到项目中心')),
       ),
     );

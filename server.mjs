@@ -19,13 +19,16 @@ const CONFIG_DIR = path.join(HOME, '.box3-studio');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 const PUBLISH_DIR = path.join(CONFIG_DIR, 'publishes');
 const PUBLISH_FILE = path.join(CONFIG_DIR, 'publishes.json');
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 const DEFAULT_WORKSPACE = process.env.BOX3_STUDIO_WORKSPACE || path.join(HOME, 'Documents', 'Box3Projects');
 const IS_WIN = process.platform === 'win32';
 const BUNDLED_BOXPLAY = path.join(ROOT, 'vendor', 'boxplay', 'boxplay.cjs');
 
-const NODE_BIN = IS_WIN ? 'node' : (fs.existsSync('/opt/homebrew/bin/node') ? '/opt/homebrew/bin/node' : process.execPath);
-const NPM_BIN = IS_WIN ? 'npm.cmd' : (fs.existsSync('/opt/homebrew/bin/npm') ? '/opt/homebrew/bin/npm' : 'npm');
+// 内置 JS（server / BoxPlay CLI / npm）一律用当前进程的二进制：客户端里是 Electron，配 childEnv() 的
+// ELECTRON_RUN_AS_NODE=1 就是内置 Node —— Windows / macOS 都不要求用户装 Node.js 或 npm
+const NODE_BIN = process.execPath;
+const BUNDLED_NPM_CLI = path.join(ROOT, 'vendor', 'npm', 'bin', 'npm-cli.js');
+const SYS_NPM_BIN = IS_WIN ? 'npm.cmd' : (fs.existsSync('/opt/homebrew/bin/npm') ? '/opt/homebrew/bin/npm' : 'npm');
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'dist-ssr', '.git', '.tmp', '.vite', '.cache', '__pycache__', '.DS_Store']);
 const TEXT_EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.css', '.html', '.md', '.txt', '.svg', '.yml', '.yaml', '.toml', '.gitignore', '.tmpl', '.xml', '.glsl', '.vert', '.frag']);
@@ -53,6 +56,36 @@ function mimeOf(file) {
     '.txt': 'text/plain; charset=utf-8', '.bin': 'application/octet-stream', '.vox': 'application/octet-stream',
   })[ext] || 'application/octet-stream';
 }
+/* 静态文件：ETag → 304；文本类（js/css/html/json/svg）走 gzip + 内存缓存，首屏体积约降到 1/4 */
+const _staticGz = new Map();
+function sendStatic(req, res, full, cacheControl) {
+  let st;
+  try { st = fs.statSync(full); } catch { res.writeHead(404); res.end('Not found'); return; }
+  const type = mimeOf(full);
+  const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+  const headers = { 'content-type': type, 'cache-control': cacheControl, etag };
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); res.end(); return; }
+  const compressible = st.size > 1024 && /^(text\/|application\/(javascript|json|wasm)|image\/svg)/i.test(type);
+  const ae = String(req.headers['accept-encoding'] || '');
+  if (compressible && /\bgzip\b/.test(ae)) {
+    let hit = _staticGz.get(full);
+    if (!hit || hit.mtimeMs !== st.mtimeMs || hit.size !== st.size) {
+      try {
+        hit = { mtimeMs: st.mtimeMs, size: st.size, buf: zlib.gzipSync(fs.readFileSync(full), { level: 6 }) };
+        _staticGz.set(full, hit);
+        if (_staticGz.size > 600) _staticGz.delete(_staticGz.keys().next().value);
+      } catch { hit = null; }
+    }
+    if (hit) {
+      headers['content-encoding'] = 'gzip'; headers['vary'] = 'Accept-Encoding'; headers['content-length'] = hit.buf.length;
+      res.writeHead(200, headers); res.end(hit.buf); return;
+    }
+  }
+  headers['content-length'] = st.size;
+  res.writeHead(200, headers);
+  fs.createReadStream(full).pipe(res);
+}
+
 function readBody(req, limit = 64 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -635,9 +668,7 @@ function readRawBody(req, limit = 128 * 1024 * 1024) {
 
 let cachedBoxplay = null;
 function bundledJsRuntime() {
-  if (IS_WIN) return process.execPath; // Electron 内置 Node（ELECTRON_RUN_AS_NODE）
-  const hb = '/opt/homebrew/bin/node';
-  if (fs.existsSync(hb)) return hb;
+  // 客户端（Electron）里 execPath 就是 Box3 Studio 主程序，childEnv 带 ELECTRON_RUN_AS_NODE=1 即内置 Node；开发模式就是 node 本身
   return process.execPath;
 }
 function findBoxplay() {
@@ -674,12 +705,44 @@ function findBoxplay() {
   cachedBoxplay = { cmd: 'boxplay', pre: [] };
   return cachedBoxplay;
 }
+let _nodeShimDir = '';
+function nodeShimDir() {
+  if (_nodeShimDir) return _nodeShimDir;
+  try {
+    const dir = path.join(CONFIG_DIR, 'bin');
+    fs.mkdirSync(dir, { recursive: true });
+    const exe = process.execPath;
+    if (IS_WIN) {
+      const f = path.join(dir, 'node.cmd');
+      const body = `@echo off\r\n"${exe}" %*\r\n`;
+      let old = ''; try { old = fs.readFileSync(f, 'utf8'); } catch { /* 新建 */ }
+      if (old !== body) fs.writeFileSync(f, body);
+    } else if (process.versions.electron) {
+      const f = path.join(dir, 'node');
+      const body = `#!/bin/sh\nexec "${exe}" "$@"\n`;
+      let old = ''; try { old = fs.readFileSync(f, 'utf8'); } catch { /* 新建 */ }
+      if (old !== body) { fs.writeFileSync(f, body); fs.chmodSync(f, 0o755); }
+    }
+    _nodeShimDir = dir;
+  } catch { _nodeShimDir = ''; }
+  return _nodeShimDir;
+}
 function childEnv() {
   const bp = findBoxplay();
-  const extra = [path.dirname(bp.cmd), '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean);
+  const shim = nodeShimDir();
+  const extra = [shim, path.dirname(bp.cmd), ...(IS_WIN ? [] : ['/opt/homebrew/bin', '/usr/local/bin'])].filter(Boolean);
   const PATH = [...extra, process.env.PATH || ''].join(path.delimiter);
-  // ELECTRON_RUN_AS_NODE：打包后的客户端里用 Electron 可执行文件当 Node 跑内嵌的 boxplay.cjs
+  // ELECTRON_RUN_AS_NODE：打包后的客户端里用 Electron 可执行文件当 Node 跑内嵌的 boxplay.cjs / 内嵌 npm / node 垫片
   return { ...process.env, PATH, ELECTRON_RUN_AS_NODE: '1' };
+}
+/** npm 命令：优先用内嵌的 vendor/npm（免装 Node/npm），退回系统 npm */
+function npmInvoke(args = []) {
+  if (fs.existsSync(BUNDLED_NPM_CLI)) return { cmd: bundledJsRuntime(), args: [BUNDLED_NPM_CLI, ...args], shell: false, embedded: true };
+  return { cmd: SYS_NPM_BIN, args: [...args], shell: IS_WIN && /\.(cmd|bat)$/i.test(SYS_NPM_BIN), embedded: false };
+}
+function npmStep(label, args, cwd, extra = {}) {
+  const n = npmInvoke(args);
+  return { label, cmd: n.cmd, args: n.args, cwd, shell: n.shell, ...extra };
 }
 
 /* ---------------------------------- 任务队列 --------------------------------- */
@@ -722,7 +785,7 @@ function startJob(projectId, action, steps) {
     push(`$ ${[step.cmd, ...(step.args || [])].map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a)).join(' ')}`);
     let proc;
     try {
-      proc = spawn(step.cmd, step.args || [], { cwd: step.cwd || ROOT, env: childEnv(), shell: IS_WIN && /\.(cmd|bat)$/i.test(step.cmd) });
+      proc = spawn(step.cmd, step.args || [], { cwd: step.cwd || ROOT, env: childEnv(), shell: step.shell !== undefined ? step.shell : (IS_WIN && /\.(cmd|bat)$/i.test(step.cmd)) });
     } catch (e) {
       push('启动失败: ' + e.message); job.status = 'error'; job.code = -1; job.endedAt = Date.now(); return;
     }
@@ -1028,7 +1091,8 @@ function startBoxplayPublish(project, opts) {
       }
       if (scripts.build) {
         st.stage = 'build'; st.message = '正在构建工程（npm run build）…';
-        const br = spawnSync(NPM_BIN, ['run', 'build'], { cwd: project.path, env: childEnv(), timeout: 300000, encoding: 'utf8' });
+        const np = npmInvoke(['run', 'build']);
+        const br = spawnSync(np.cmd, np.args, { cwd: project.path, env: childEnv(), timeout: 300000, encoding: 'utf8', shell: np.shell });
         if (br.status !== 0 || !fs.existsSync(path.join(distDir, 'index.html'))) {
           const tail = String((br.stderr || br.stdout || '') + '').trim().split(/\r?\n/).slice(-6).join('\n');
           throw new Error('构建失败（npm run build）：' + (tail || ('退出码 ' + br.status)));
@@ -1391,9 +1455,8 @@ const server = http.createServer(async (req, res) => {
       if (!full.startsWith(PUBLIC) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
         res.writeHead(404); res.end('Not found'); return;
       }
-      const headers = { 'content-type': mimeOf(full), 'cache-control': p.startsWith('/vendor/') || p.startsWith('/data/') ? 'max-age=3600' : 'no-cache' };
-      res.writeHead(200, headers);
-      fs.createReadStream(full).pipe(res);
+      const cacheControl = p.startsWith('/vendor/') || p.startsWith('/data/') ? 'public, max-age=3600' : 'no-cache';
+      sendStatic(req, res, full, cacheControl);
       return;
     }
 
@@ -1493,7 +1556,10 @@ const server = http.createServer(async (req, res) => {
           embedded: !!bp.embedded,
           version: boxplayVersion(),
         },
-        node: NODE_BIN,
+        node: process.versions.node,
+        electron: process.versions.electron || '',
+        npmBundled: fs.existsSync(BUNDLED_NPM_CLI),
+        builtinRuntime: !!process.versions.electron,
         home: HOME,
         platform: process.platform,
         version: APP_VERSION,
@@ -1558,7 +1624,7 @@ const server = http.createServer(async (req, res) => {
       const bp = boxplayArgs(['sdk', 'box3']);
       const job = startJob(hashId(dir), 'create', [
         { label: '安装 @boxplay/box3 与 @boxplay/sdk（boxplay sdk box3）', cmd: bp.cmd, args: bp.args, cwd: dir },
-        { label: '安装其余依赖（npm install）', cmd: NPM_BIN, args: ['install', '--no-audit', '--no-fund'], cwd: dir },
+        npmStep('安装其余依赖（内嵌 npm install）', ['install', '--no-audit', '--no-fund'], dir),
       ]);
       return ok(res, { project: projectSummary(item), jobId: job.id });
     }
@@ -1877,12 +1943,12 @@ const server = http.createServer(async (req, res) => {
           const s = bp(['sdk', 'box3']);
           job = startJob(project.id, action, [
             { label: '安装 BoxPlay 依赖', cmd: s.cmd, args: s.args, cwd: project.path },
-            { label: 'npm install', cmd: NPM_BIN, args: ['install', '--no-audit', '--no-fund'], cwd: project.path },
+            npmStep('npm install（内嵌 npm）', ['install', '--no-audit', '--no-fund'], project.path),
           ]);
         } else if (action === 'build') {
           const c1 = bp(['check', 'dist']);
           job = startJob(project.id, action, [
-            { label: '构建（npm run build）', cmd: NPM_BIN, args: ['run', 'build'], cwd: project.path },
+            npmStep('构建（npm run build）', ['run', 'build'], project.path),
             { label: '检查构建（boxplay check dist）', cmd: c1.cmd, args: c1.args, cwd: project.path, stopOnError: false },
           ]);
         } else if (action === 'check') {
@@ -1895,7 +1961,7 @@ const server = http.createServer(async (req, res) => {
           const c1 = bp(['upload', 'dist']);
           job = startJob(project.id, action, [{ label: 'boxplay upload dist', cmd: c1.cmd, args: c1.args, cwd: project.path }]);
         } else if (action === 'vite-dev') {
-          job = startJob(project.id, action, [{ label: 'vite dev', cmd: NPM_BIN, args: ['run', 'dev', '--', '--host', '127.0.0.1'], cwd: project.path, longRunning: true }]);
+          job = startJob(project.id, action, [npmStep('vite dev', ['run', 'dev', '--', '--host', '127.0.0.1'], project.path, { longRunning: true })]);
         } else if (action === 'voxa-preview') {
           const name = String(b.name || '');
           if (!/^[a-z][a-z0-9_]{0,23}$/.test(name)) return fail(res, 400, '非法模型名');

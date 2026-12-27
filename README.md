@@ -1,6 +1,6 @@
 # Box3 Studio
 
-> **v1.5.0**：顶栏「发布」按钮直达 **BoxPlay（dao3.fun）**——地图工程自动打成静态运行包（内核 + 体素 + 模型 + 音乐 + 界面 + 天气），Box3 / Vite 工程自动 `npm run build` 后 `boxplay upload dist`，浏览器确认页点确认即得作品页与试玩链接；「世界 → 我的发布」直接展示 BoxPlay 作品链接。运行态 UI 按 1920×1080 设计稿等比缩放（`ratio + offset` 锚点 / `autoResize` / `imageDisplayMode` 完整解析），纯装饰 UI 自动穿透不挡点击。官网在 `docs/`（GitHub Pages）。
+> **v1.6.0**：**免装 Node.js / npm**——Electron 内置 Node + 内嵌 npm（`vendor/npm`）+ 内嵌 BoxPlay CLI，Windows / macOS 下载解压即用；GitHub Actions 自动构建双端安装包（打 `v*` tag）与部署官网 Pages；静态资源 gzip + ETag 加速；设置页「检查更新」接入 GitHub Release。发布直达 BoxPlay（dao3.fun）、运行态 UI 1920×1080 等比缩放自 1.5.0 起提供。
 
 一个把 BoxPlay / Box3 工作流搬进桌面的 macOS 客户端（`Box3 Studio.app`）：
 不用再敲终端，界面里直接 **建 Box3 项目 → 用全部官方方块搭场景 → 写代码 → 做 Vox 体素模型 → 构建 / 本地预览 / 上传**。

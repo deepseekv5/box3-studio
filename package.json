@@ -1,12 +1,14 @@
 {
   "name": "box3-studio",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "description": "Box3 Studio — BoxPlay Box3 可视化客户端（方块搭建 / 代码编辑 / Vox 模型编辑 / 预览上传）",
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "build:vendor": "node scripts/build-vendor.mjs"
+    "build:vendor": "node scripts/build-vendor.mjs",
+    "build:app": "bash scripts/build-app.sh",
+    "build:win": "node scripts/build-win.mjs"
   },
   "dependencies": {
     "three": "0.180.0"
