@@ -15,7 +15,7 @@ const EV = process.env.BOX3_ELECTRON_VER || '44.13.3';
 const CACHE = process.env.BOX3_ELECTRON_CACHE || path.join(ROOT, '.cache');
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const VER = pkg.version;
-const OUT = path.resolve(process.argv[2] || path.join(ROOT, '..', `Box3-Studio-${VER}-Windows-x64.zip`));
+const OUT = path.resolve(process.argv[2] || path.join(ROOT, `Box3-Studio-${VER}-Windows-x64.zip`));
 const ZIP = path.join(CACHE, `electron-v${EV}-win32-x64.zip`);
 const URLS = [
   `https://npmmirror.com/mirrors/electron/${EV}/electron-v${EV}-win32-x64.zip`,
