@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+<title>Box3 Studio · 运行</title>
+<link rel="stylesheet" href="/kernel/css/editor.css"/>
+<link rel="stylesheet" href="/play/play.css"/>
+<script type="importmap">{"imports":{"three":"/kernel/vendor/three/three.module.js"}}</script>
+<script>
+window.__errs=[];window.__errLog=[];
+window.__noteErr=function(m){try{window.__errs.push(m);window.__errLog.push(m);if(window.__errLog.length>300)window.__errLog.splice(0,window.__errLog.length-300);}catch(e){}};
+window.addEventListener("error",e=>window.__noteErr((e.message||e.error||("load-fail "+(e.target&&e.target.src||e.target&&e.target.href||"")))+" @ "+(e.filename||"")+":"+(e.lineno||"")),true);
+window.addEventListener("unhandledrejection",e=>window.__noteErr("reject: "+(e.reason&&e.reason.stack||e.reason)));
+</script>
+</head>
+<body class="play-page">
+<main id="stage"><canvas id="viewport" tabindex="0"></canvas></main>
+<div id="playEntry">
+  <div class="hud-map">
+    <span id="gameTitle" class="pe-title">运行中</span>
+    <span id="hudOnline" class="hud-online"></span>
+  </div>
+  <!-- 运行控制：暂停 / 单帧步进 / tick 读数。摆在这里的理由和 Unity 一样——
+       调脚本时要的是"让时间走一格"，而不是刷新一次页面重跑一遍。 -->
+  <div class="hud-play">
+    <button id="pePause" class="pe-store" title="暂停 / 继续（P）">暂停</button>
+    <button id="peStep" class="pe-store" title="只走一个 tick（Shift+P，需先暂停）" disabled>单帧</button>
+    <span id="peTick" class="pe-tick" title="当前 tick：1 tick = 64ms，脚本里的 world.tick 就是它">0</span>
+  </div>
+  <div class="hud-tools">
+    <button id="gameStoreBtn" class="pe-store" title="商品列表（world.products()）" hidden>商店</button>
+    <button id="chatToggle" class="pe-store ico" title="聊天（T）" aria-label="聊天">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      <i id="chatBadge" class="pe-badge" hidden></i>
+    </button>
+    <button id="qualityToggle" class="pe-store ico" title="画质" aria-label="画质">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="9" cy="7" r="2.1" fill="currentColor"/><circle cx="15" cy="12" r="2.1" fill="currentColor"/><circle cx="8" cy="17" r="2.1" fill="currentColor"/></svg>
+      <b id="qualityLabel" class="pe-tag">标准</b>
+    </button>
+    <a id="peManual" class="pe-store" href="/manual" target="_blank" rel="noopener" title="游玩手册">手册</a>
+    <button id="ghToggle" class="pe-store ico" title="画面与操作（H）" aria-label="设置">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 4v2.4M12 17.6V20M4 12h2.4M17.6 12H20M6.3 6.3l1.7 1.7M16 16l1.7 1.7M17.7 6.3L16 8M8 16l-1.7 1.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+    <button id="gameStop" class="pe-store exit" title="返回编辑器（Esc）">退出</button>
+  </div>
+  <div id="gameStore" class="game-store"></div>
+  <div id="gameCross"></div>
+  <div id="gameLockHint" title="未锁定时可按住左/右键拖动转视角">点击画面锁定视角 · Esc 释放</div>
+  <div class="pe-readout"><span id="gameCoords" class="game-coords">X 0  Y 0  Z 0</span><span id="gameState" class="game-state">follow</span></div>
+  <div id="gameNameTags" class="name-tags"></div>
+  <div id="gameInteract"></div>
+  <div id="gameVitals">
+    <div class="vit-name"><b id="vitName">玩家</b><span id="vitState"></span></div>
+    <div class="vit-bar"><i id="vitHp"></i></div>
+  </div>
+  <!-- 聊天：收起时左下角只留最近三条，展开是一个能翻历史的面板。
+       以前所有消息都挤在那三条里、15 秒清空，联机一有人说话就互相顶掉。 -->
+  <div id="chatPanel" class="chat-panel">
+    <header>
+      <b>聊天</b>
+      <span id="chatChips" class="cp-chips" role="tablist">
+        <button data-ch="map" class="on" role="tab">地图</button><button data-ch="world" role="tab">世界</button>
+      </span>
+      <button id="chatSocial" class="cp-friend" title="好友、扩列与私聊">好友</button>
+      <span id="chatWho" class="cp-who"></span>
+      <button id="chatClose" class="cp-x" aria-label="关闭">✕</button>
+    </header>
+    <div id="chatLog" class="cp-log" role="log" aria-live="polite"></div>
+    <div id="gameChatInput" class="cp-input"><input id="chatBox" maxlength="200" placeholder="说点什么…" spellcheck="false"/></div>
+  </div>
+  <!-- 画质档位：一个专门按钮 + 五档，不解释原理 -->
+  <div id="qualityPanel" class="q-panel">
+    <header><b>画质</b><button id="qualityClose" class="cp-x" aria-label="关闭">✕</button></header>
+    <div id="qualityList" class="q-list"></div>
+  </div>
+  <div id="gameDead"><div class="dead-card"><b>你已倒下</b><button id="btnRespawn" class="playbtn">重生</button></div></div>
+  <div id="gameChat" class="chat-strip"></div>
+  <div id="gameDialog"></div>
+  <div id="gameConsole"></div>
+</div>
+<!-- 设置面板在 #playEntry 之外：隐藏 HUD 时不该跟着一起消失 -->
+<div id="gameHudSettings" class="game-hud-settings">
+  <div class="gh-row"><span>日照</span><input id="ghSun" type="range" min="0" max="4" step="0.05" value="2.4"><em>2.4</em></div>
+  <div class="gh-row"><span>环境光</span><input id="ghAmbient" type="range" min="0" max="1" step="0.01" value="0.22"><em>0.22</em></div>
+  <div class="gh-row"><span>曝光</span><input id="ghExposure" type="range" min="0.4" max="2" step="0.02" value="1.12"><em>1.12</em></div>
+  <div class="gh-row"><span>视场角</span><input id="ghFov" type="range" min="0.05" max="1.6" step="0.01" value="0.25"><em>0.25</em></div>
+  <div class="gh-row"><span>镜头距离</span><input id="ghDist" type="range" min="1" max="30" step="0.5" value="8.5"><em>8.5</em></div>
+  <div class="gh-btns">
+    <button id="ghSpawn" title="将当前点设为出生点">设出生点</button>
+    <button id="ghRespawn" title="立刻回到出生点（官方 player.forceRespawn()）">立即重生</button>
+    <button id="ghDay" title="白天">白天</button>
+    <button id="ghNight" title="夜晚">夜晚</button>
+    <button id="ghReset" title="重置为世界设置">重置</button>
+    <button id="ghSound" title="声音开关">声音:开</button>
+    <button id="ghFloat" title="把屏幕操作按钮悬浮显示在画面上（桌面也可以开）">悬浮按键:关</button>
+    <button id="ghFloatEdit" title="拖动摇杆与按键到顺手的位置" hidden>摆放按键</button>
+    <button id="ghFloatReset" title="恢复摇杆与按键的默认位置" hidden>复位</button>
+    <button id="ghConsole" title="调试控制台（反引号键）">控制台</button>
+  </div>
+</div>
+<div id="gameUIWidgets" class="uiw-host"></div>
+<div id="gameHint">WASD 移动 · V 视角 · 回车聊天 · Esc 菜单</div>
+
+<!-- 触屏操控（官方 Gamepad 图槽：摇杆 / 跳 / 蹲 / 跑 / 飞行 / A / B / 交互） -->
+<div id="touchUI">
+  <div id="joyBase"><div id="joyKnob"></div></div>
+  <div id="tbtns">
+    <button id="tInteract" title="交互">E</button>
+    <button id="tActionA" title="动作 A">A</button>
+    <button id="tActionB" title="动作 B">B</button>
+    <button id="tFly" title="飞行">飞</button>
+    <button id="tCrouch" title="蹲下">蹲</button>
+    <button id="tRun" title="奔跑">跑</button>
+    <button id="tJump" title="跳跃 / 二段跳">跳</button>
+  </div>
+  <div id="peRotate" role="note">转成横屏更好操作：竖屏下摇杆与按键会挤到赛道上</div>
+</div>
+<div id="toast"></div>
+
+<!-- 进入地图的加载动画：图集 → 体素 → 区块 → 场景模型 → 启动脚本 -->
+<div id="playBoot">
+  <div class="pb-vignette"></div>
+  <div class="pb-core">
+    <div class="pb-mark">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <defs><linearGradient id="pbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd98a"/><stop offset="1" stop-color="#c9861f"/></linearGradient></defs>
+        <path d="M32 4 56 17v30L32 60 8 47V17z" fill="none" stroke="url(#pbg)" stroke-width="2.4"/>
+        <path d="M32 15 46 22.6v14.8L32 45 18 37.4V22.6z" fill="none" stroke="rgba(255,217,138,.55)" stroke-width="1.6"/>
+        <path d="M32 22 40 26.3v8.4L32 39 24 34.7v-8.4z" fill="url(#pbg)" opacity=".92"/>
+      </svg>
+      <i class="pb-ring"></i><i class="pb-ring r2"></i>
+    </div>
+    <div class="pb-brand">BOX3 STUDIO<small>MAP RUNTIME</small></div>
+    <div class="pb-title" id="pbTitle">正在进入地图</div>
+    <div class="pb-stage" id="pbStage">正在准备…</div>
+    <div class="pb-rail"><div class="pb-bar"><i id="pbBar"></i></div><span class="pb-pct" id="pbPct">0%</span></div>
+    <div class="pb-steps" id="pbSteps"></div>
+  </div>
+  <div class="pb-foot" id="pbFoot">WASD 移动 · Shift 奔跑 · 空格跳跃 · V 切换视角 · H 设置 · Esc 菜单</div>
+</div>
+
+<script type="module" src="/play/play-boot.js"></script>
+</body>
+</html>

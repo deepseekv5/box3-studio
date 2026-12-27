@@ -1,0 +1,83 @@
+/* Box3 Studio · 内核运行页：加载动画 + 运行画面基础布局 */
+html, body.play-page { height: 100%; margin: 0; background: #0b0a09; overflow: hidden; }
+body.play-page #stage { position: absolute; inset: 0; }
+body.play-page #viewport { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+body.play-page #toast { z-index: 1000; }
+
+/* ------------------------------ 进入地图加载动画 ------------------------------ */
+#playBoot {
+  position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center;
+  background: radial-gradient(120% 90% at 50% 38%, #1c1813 0%, #0e0c0a 58%, #070606 100%);
+  color: #f2ede6; font-family: MiSans, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  transition: opacity .55s ease, visibility .55s ease;
+}
+#playBoot.gone { opacity: 0; visibility: hidden; pointer-events: none; }
+#playBoot .pb-vignette {
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(60% 55% at 50% 42%, rgba(227, 166, 60, .10) 0%, transparent 62%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .018) 0 1px, transparent 1px 44px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, .018) 0 1px, transparent 1px 44px);
+  mask-image: radial-gradient(75% 70% at 50% 45%, #000 30%, transparent 100%);
+  animation: pbDrift 18s ease-in-out infinite alternate;
+}
+@keyframes pbDrift { from { transform: scale(1) translateY(0); } to { transform: scale(1.06) translateY(-1.2%); } }
+
+#playBoot .pb-core { position: relative; width: min(560px, 84vw); text-align: center; }
+
+#playBoot .pb-mark { position: relative; width: 96px; height: 96px; margin: 0 auto 20px; }
+#playBoot .pb-mark svg { position: relative; width: 100%; height: 100%; z-index: 2; filter: drop-shadow(0 8px 26px rgba(227, 166, 60, .35)); }
+#playBoot .pb-ring {
+  position: absolute; inset: -14px; border-radius: 50%;
+  border: 1px solid rgba(227, 166, 60, .28); border-top-color: rgba(255, 217, 138, .95);
+  animation: pbSpin 1.7s linear infinite;
+}
+#playBoot .pb-ring.r2 { inset: -27px; border-color: rgba(227, 166, 60, .12); border-bottom-color: rgba(227, 166, 60, .55); animation-duration: 3.1s; animation-direction: reverse; }
+@keyframes pbSpin { to { transform: rotate(360deg); } }
+
+#playBoot .pb-brand { font-size: 11px; letter-spacing: 6px; font-weight: 700; color: rgba(255, 217, 138, .75); }
+#playBoot .pb-brand small { display: block; margin-top: 4px; font-size: 9px; letter-spacing: 5px; font-weight: 500; color: rgba(242, 237, 230, .38); }
+#playBoot .pb-title { margin-top: 22px; font-size: 26px; font-weight: 700; letter-spacing: 1.5px; }
+#playBoot .pb-stage { margin-top: 6px; min-height: 18px; font-size: 12.5px; letter-spacing: .4px; color: rgba(255, 255, 255, .58); }
+
+#playBoot .pb-rail { display: flex; align-items: center; gap: 14px; margin-top: 20px; }
+#playBoot .pb-bar { position: relative; flex: 1; height: 3px; border-radius: 99px; background: rgba(255, 255, 255, .09); overflow: hidden; }
+#playBoot .pb-bar i {
+  position: absolute; inset: 0 auto 0 0; width: 0%; border-radius: 99px;
+  background: linear-gradient(90deg, #b8842c, #ffd98a); box-shadow: 0 0 16px rgba(227, 166, 60, .55);
+  transition: width .45s cubic-bezier(.25, .8, .3, 1);
+}
+#playBoot .pb-bar::after {
+  content: ""; position: absolute; inset: 0; width: 38%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .16), transparent);
+  animation: pbSheen 1.8s ease-in-out infinite;
+}
+@keyframes pbSheen { from { transform: translateX(-120%); } to { transform: translateX(300%); } }
+#playBoot .pb-pct { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; color: #ffd98a; }
+
+#playBoot .pb-steps { display: flex; justify-content: center; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
+#playBoot .pb-step {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: .3px;
+  color: rgba(255, 255, 255, .30); padding: 4px 11px; border-radius: 99px;
+  border: 1px solid rgba(255, 255, 255, .06); background: rgba(255, 255, 255, .02);
+  transition: color .3s, border-color .3s, background .3s;
+}
+#playBoot .pb-step i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .8; }
+#playBoot .pb-step.on { color: #ffd98a; border-color: rgba(227, 166, 60, .42); background: rgba(227, 166, 60, .10); }
+#playBoot .pb-step.done { color: rgba(242, 237, 230, .66); border-color: rgba(255, 255, 255, .10); }
+#playBoot .pb-step.done i { background: #7fd08b; }
+#playBoot .pb-foot {
+  position: absolute; bottom: 34px; left: 0; right: 0; text-align: center;
+  font-size: 11px; letter-spacing: .6px; color: rgba(255, 255, 255, .30);
+}
+#playBoot .pb-err {
+  display: inline-block; margin-top: 10px; padding: 10px 16px; border-radius: 10px; max-width: 90vw;
+  border: 1px solid rgba(217, 79, 95, .45); background: rgba(217, 79, 95, .10); color: #ffb1b9;
+  font-size: 12px; line-height: 1.7; text-align: left; white-space: pre-wrap; word-break: break-word;
+}
+#playBoot .pb-actions { margin-top: 14px; display: flex; gap: 10px; justify-content: center; }
+#playBoot .pb-actions button {
+  padding: 7px 18px; border-radius: 8px; font-size: 12px; cursor: pointer; color: #f2ede6;
+  border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .05);
+}
+#playBoot .pb-actions button:hover { border-color: rgba(227, 166, 60, .55); color: #ffd98a; }

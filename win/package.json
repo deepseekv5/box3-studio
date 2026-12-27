@@ -1,0 +1,8 @@
+{
+  "name": "box3-studio",
+  "productName": "Box3 Studio",
+  "version": "1.4.0",
+  "description": "Box3 Studio — 神岛/Box3/BoxPlay 本地客户端（Windows / macOS，Chromium 内核，内嵌 BoxPlay CLI）",
+  "main": "main.js",
+  "private": true
+}

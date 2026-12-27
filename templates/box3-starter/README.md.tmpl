@@ -1,0 +1,20 @@
+# {{title}}
+
+由 **Box3 Studio** 创建的 Box3（BoxPlay）项目。
+
+## 目录
+
+- `src/scenes/*.scene.json` — 「方块搭建」保存的场景（Box3 `BlockLayout`：regions + blocks + 出生点等 config）
+- `src/App.tsx` — 读取所有场景并交给 `<Box3Scene>` 渲染，可在这里接入 `onFrame` / `onInteract` 等玩法
+- `config/boxplay-box3.json` — 游戏会用到的全部方块（构建时打包这些方块的贴图）
+- `voxa/` — 在客户端「Vox 模型」里制作的 .voxaproject 模型及其源码
+- `public/assets/` — 导出的 GLB 模型等静态资源
+
+## 常用命令（客户端底部「命令」面板已集成）
+
+```sh
+npm run build        # 构建到 dist/
+boxplay check dist   # 检查构建
+boxplay dev dist     # 本地预览
+boxplay upload dist  # 上传到 BoxPlay
+```

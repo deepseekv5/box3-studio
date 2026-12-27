@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Box3 Studio</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0c'/%3E%3Cpath d='M32 11 51 21.5v21L32 53 13 42.5v-21z' fill='none' stroke='%23f2b23e' stroke-width='3.5' stroke-linejoin='round'/%3E%3Cpath d='M13 21.5 32 32l19-10.5M32 32v21' fill='none' stroke='%23f2b23e' stroke-width='3.5' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three.module.js",
+        "three/addons/": "/vendor/three-addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- 图标 sprite -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-cube" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7 12 12l8.7-5"/><path d="M12 22V12"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.66.9l.82 1.2a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l11-7z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 2 3 7l9 5 9-5-9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+    <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M4.5 4.5 10.7 20a.5.5 0 0 0 .94-.03l1.55-6.03a2 2 0 0 1 1.43-1.43l6.03-1.55a.5.5 0 0 0 .03-.94L4.5 4.5Z"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4l9.6-9.6a2.4 2.4 0 0 1 3.4 0l5.6 5.6a2.4 2.4 0 0 1 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></symbol>
+    <symbol id="i-brush" viewBox="0 0 24 24"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></symbol>
+    <symbol id="i-pipette" viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></symbol>
+    <symbol id="i-marquee" viewBox="0 0 24 24"><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1M9 21h1M14 3h1M14 21h1M3 9v1M21 9v1M3 14v1M21 14v1"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+    <symbol id="i-file-plus" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9 15h6M12 12v6"/></symbol>
+    <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6M9 13h6"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+    <symbol id="i-boxes" viewBox="0 0 24 24"><path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z"/><path d="m7 16.5-4.74-2.85"/><path d="m7 16.5 5-3"/><path d="M7 16.5v5.17"/><path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z"/><path d="m17 16.5-5-3"/><path d="m17 16.5 4.74-2.85"/><path d="M17 16.5v5.17"/><path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z"/><path d="M12 8 7.26 5.15"/><path d="m12 8 4.74-2.85"/><path d="M12 13.5V8"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-hex" viewBox="0 0 24 24"><path d="M12 2.2 20.8 7v9.8L12 21.8 3.2 16.8V7z"/><path d="M12 7.4 16.3 9.8v4.6L12 16.8l-4.3-2.4V9.8z"/></symbol>
+    <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M6 12h4M8 10v4"/><path d="M15 13h.01M18 11h.01"/><path d="M7.5 7h9a5 5 0 0 1 4.8 3.6l1.2 4.2a3.4 3.4 0 0 1-5.8 3.2L15 16H9l-1.7 2a3.4 3.4 0 0 1-5.8-3.2l1.2-4.2A5 5 0 0 1 7.5 7z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+    <symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+  </svg>
+
+  <div id="app">
+    <header id="topbar">
+      <div class="tb-left">
+        <button class="brand" id="brand-btn" title="回到项目中心">
+          <svg class="ico brand-ico" width="17" height="17"><use href="#i-hex"/></svg>
+          <span class="brand-name">Box3 Studio</span>
+        </button>
+        <span class="tb-sep"></span>
+        <button class="tb-world" id="btn-world" title="世界 · 启动器：游玩地图 / 我的发布 / BoxPlay 账号">
+          <svg class="ico" width="14" height="14"><use href="#i-gamepad"/></svg><span>世界</span>
+        </button>
+        <button id="proj-chip" class="proj-btn hidden" title="返回项目列表"></button>
+      </div>
+      <div class="tb-center">
+        <nav id="view-tabs" class="hidden">
+          <button class="vtab" data-view="builder" title="方块搭建"><svg class="ico" width="13" height="13"><use href="#i-layers"/></svg><span>搭建</span></button>
+          <button class="vtab" data-view="code" title="脚本与配置"><svg class="ico" width="13" height="13"><use href="#i-code"/></svg><span>脚本</span></button>
+          <button class="vtab" data-view="voxa" title="模型"><svg class="ico" width="13" height="13"><use href="#i-boxes"/></svg><span>模型</span></button>
+          <button class="vtab map-only hidden" data-view="audio" title="音乐"><span>音乐</span></button>
+          <button class="vtab map-only hidden" data-view="ui" title="界面"><span>界面</span></button>
+          <button class="vtab map-only hidden" data-view="weather" title="天气与环境"><span>天气</span></button>
+        </nav>
+      </div>
+      <div class="tb-right">
+        <div id="top-actions" class="hidden">
+          <button class="btn ghost top-act" id="btn-build" title="npm run build 并 boxplay check dist"><svg class="ico" width="13" height="13"><use href="#i-wrench"/></svg><span id="btn-build-txt">构建</span></button>
+          <button class="btn accent top-act" id="btn-preview" title="进入地图，以主控玩家运行"><svg class="ico" width="13" height="13"><use id="btn-preview-use" href="#i-play"/></svg><span id="btn-preview-txt">预览</span></button>
+          <button class="btn ghost top-act" id="btn-publish" title="发布这个项目"><svg class="ico" width="13" height="13"><use id="btn-publish-use" href="#i-send"/></svg><span id="btn-publish-txt">发布</span></button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- 首页 / 项目中心 -->
+      <section id="view-home" class="view"></section>
+
+      <!-- 世界 · 启动器（游玩 / 我的发布 / 玩家资料 / 游戏设置） -->
+      <section id="view-world" class="view hidden"></section>
+
+      <!-- 方块搭建 -->
+      <section id="view-builder" class="view hidden">
+        <div class="builder-toolbar" id="builder-toolbar"></div>
+        <div class="builder-body">
+          <aside id="palette-panel">
+            <div class="panel-head">
+              <div class="panel-title"><span>方块库</span><small id="palette-count"></small></div>
+              <input class="input search-input" id="palette-search" placeholder="搜索方块" autocomplete="off" />
+              <div class="cat-chips" id="palette-cats"></div>
+            </div>
+            <div class="palette-grid" id="palette-grid"></div>
+          </aside>
+          <div id="builder-canvas-wrap">
+            <canvas id="builder-canvas" tabindex="0"></canvas>
+            <div class="help-card" id="builder-help"></div>
+            <svg class="gizmo" width="66" height="66" viewBox="0 0 66 66" aria-hidden="true">
+              <g fill="none" stroke-width="1.5" stroke-linecap="round">
+                <path d="M33 33V15" stroke="#7fb069"/><path d="M33 33 49 42.5" stroke="#d67a7f"/><path d="M33 33 17 42.5" stroke="#6b9bf0"/>
+              </g>
+              <g font-size="8.5" font-family="ui-monospace,monospace" fill="#8b8b93">
+                <text x="33" y="12" text-anchor="middle">Y</text><text x="54" y="47">X</text><text x="7" y="47">Z</text>
+              </g>
+              <circle cx="33" cy="33" r="2" fill="#c9ccd4"/>
+            </svg>
+            <div class="canvas-overlay">
+              <span class="pill" id="builder-pos">—</span>
+              <span class="pill" id="builder-stat">0 方块</span>
+              <span class="spacer"></span>
+              <span class="pill" id="builder-rot">朝向 0°</span>
+            </div>
+          </div>
+          <aside id="builder-side"></aside>
+        </div>
+      </section>
+
+      <!-- 代码 -->
+      <section id="view-code" class="view hidden">
+        <aside id="file-panel">
+          <div class="panel-head">
+            <div class="panel-title"><span>资源管理器</span></div>
+            <input class="input search-input" id="tree-search" placeholder="按名称筛选" autocomplete="off" />
+            <div class="panel-tools">
+              <button class="icon-btn" id="btn-new-file" title="新建文件"><svg class="ico" width="14" height="14"><use href="#i-file-plus"/></svg></button>
+              <button class="icon-btn" id="btn-new-folder" title="新建文件夹"><svg class="ico" width="14" height="14"><use href="#i-folder-plus"/></svg></button>
+              <span class="spacer"></span>
+              <button class="icon-btn" id="btn-refresh-tree" title="刷新文件列表"><svg class="ico" width="13" height="13"><use href="#i-refresh"/></svg></button>
+            </div>
+          </div>
+          <div id="file-tree"></div>
+        </aside>
+        <div id="editor-panel">
+          <div id="editor-tabs"></div>
+          <div id="editor-host"></div>
+        </div>
+      </section>
+
+      <!-- Vox 模型编辑器 -->
+      <section id="view-voxa" class="view hidden">
+        <div class="voxa-body">
+          <aside id="voxa-list-panel">
+            <div class="panel-head">
+              <div class="panel-title"><span>模型</span><small>voxa</small></div>
+              <div class="panel-tools">
+                <button class="btn sm" id="btn-new-vox"><svg class="ico" width="12" height="12"><use href="#i-plus"/></svg><span>新建模型</span></button>
+                <button class="btn sm ghost" id="btn-import-vox" title="导入 MagicaVoxel .vox 文件"><svg class="ico" width="12" height="12"><use href="#i-upload"/></svg><span>导入 .vox</span></button>
+              </div>
+            </div>
+            <div id="voxa-list"></div>
+          </aside>
+          <div id="voxa-canvas-wrap" class="hidden">
+            <canvas id="voxa-canvas" tabindex="0"></canvas>
+            <div class="help-card" id="voxa-help"></div>
+            <svg class="gizmo" width="66" height="66" viewBox="0 0 66 66" aria-hidden="true">
+              <g fill="none" stroke-width="1.5" stroke-linecap="round">
+                <path d="M33 33V15" stroke="#7fb069"/><path d="M33 33 49 42.5" stroke="#d67a7f"/><path d="M33 33 17 42.5" stroke="#6b9bf0"/>
+              </g>
+              <g font-size="8.5" font-family="ui-monospace,monospace" fill="#8b8b93">
+                <text x="33" y="12" text-anchor="middle">Y</text><text x="54" y="47">X</text><text x="7" y="47">Z</text>
+              </g>
+              <circle cx="33" cy="33" r="2" fill="#c9ccd4"/>
+            </svg>
+            <div class="canvas-overlay">
+              <span class="pill" id="voxa-pos">—</span>
+              <span class="pill" id="voxa-stat">0 体素</span>
+            </div>
+          </div>
+          <div class="voxa-empty" id="voxa-empty">
+            <svg class="ico ve-ico" width="26" height="26"><use href="#i-boxes"/></svg>
+            <h2>Vox 体素模型</h2>
+            <p>新建模型，或导入 MagicaVoxel 的 <code>.vox</code> 文件</p>
+            <p class="dim">保存时写入 voxa/&lt;name&gt;.model.json，并自动调用 boxplay voxa build</p>
+          </div>
+          <aside id="voxa-side" class="hidden"></aside>
+        </div>
+      </section>
+
+      <!-- 神岛地图：模型（GLTF） -->
+      <section id="view-mapmodels" class="view hidden"></section>
+      <!-- 神岛地图：音乐 -->
+      <section id="view-audio" class="view hidden"></section>
+      <!-- 神岛地图：界面 -->
+      <section id="view-ui" class="view hidden"></section>
+      <!-- 神岛地图：天气与环境 -->
+      <section id="view-weather" class="view hidden"></section>
+    </main>
+
+    <!-- 输出面板 -->
+    <footer id="log-panel" class="collapsed">
+      <div class="log-head">
+        <button id="log-toggle" title="展开 / 收起输出面板">
+          <svg class="ico log-chev" width="12" height="12"><use href="#i-chevron-right"/></svg>
+          <span class="log-label">输出</span>
+        </button>
+        <span id="job-status"></span>
+        <span class="spacer"></span>
+        <button class="icon-btn hidden" id="log-stop" title="停止当前命令"><svg class="ico" width="11" height="11"><use href="#i-stop"/></svg></button>
+        <button class="icon-btn" id="log-clear" title="清空输出"><svg class="ico" width="12" height="12"><use href="#i-trash"/></svg></button>
+      </div>
+      <div id="log-body"></div>
+    </footer>
+
+    <!-- 状态栏 -->
+    <div id="statusbar">
+      <div class="sb-left">
+        <span class="sb-item"><span class="sb-dot" id="sb-dot"></span><span id="sb-state">就绪</span></span>
+        <span class="sb-item" id="sb-proj"></span>
+      </div>
+      <div class="sb-right">
+        <span class="sb-item" id="sb-boxplay"></span>
+        <span class="sb-item" id="sb-node"></span>
+        <span class="sb-item mono" id="sb-port"></span>
+      </div>
+    </div>
+
+    <!-- 预览层 -->
+    <div id="preview-overlay" class="hidden">
+      <div class="preview-bar">
+        <span class="pv-label"><svg class="ico" width="12" height="12"><use href="#i-eye"/></svg>本地预览</span>
+        <span class="url mono" id="preview-url"></span>
+        <button class="btn sm ghost" id="preview-refresh"><svg class="ico" width="12" height="12"><use href="#i-refresh"/></svg><span>刷新</span></button>
+        <button class="btn sm ghost" id="preview-browser"><svg class="ico" width="12" height="12"><use href="#i-external"/></svg><span>在浏览器打开</span></button>
+        <button class="btn sm" id="preview-close"><svg class="ico" width="12" height="12"><use href="#i-x"/></svg><span>关闭</span></button>
+      </div>
+      <iframe id="preview-frame" allow="cross-origin-isolated; fullscreen"></iframe>
+      <div id="preview-loading" class="hidden"><div class="pv-loading-box"><span class="spin"></span>正在启动本地预览…</div></div>
+    </div>
+
+    <div id="modal-root"></div>
+    <div id="toast-root"></div>
+  </div>
+
+  <script>
+    try {
+      if (/Electron/i.test(navigator.userAgent)) {
+        document.body.classList.add('is-electron');
+        if (/Windows/i.test(navigator.userAgent)) document.body.classList.add('is-electron-win');
+        else if (/Mac/i.test(navigator.userAgent)) document.body.classList.add('is-electron-mac');
+      }
+    } catch (e) {}
+  </script>
+  <script src="/vendor/codemirror.bundle.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

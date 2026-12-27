@@ -1,0 +1,10 @@
+node_modules/
+.cache/
+projects/
+dist/
+release/
+Box3 Studio.app/
+*.zip
+*.dmg
+*.log
+.DS_Store
