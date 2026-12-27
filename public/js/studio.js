@@ -257,13 +257,40 @@ async function actEvents() {
   });
 }
 
-/* ------------------------- 更新检查 / 应用内更新（1.9.0） ------------------------- */
+/* ------------------------- 更新检查 / 应用内更新（1.9.0 首发，1.11.0 多源 + 首页横幅） ------------------------- */
 let latestRelease = null;
+/** 1.11.0：首页更新横幅 & 版本号胶囊同步（首页即可看到新版本并一键更新） */
+function renderHomeUpdate(info) {
+  const on = !!(info && info.updateAvailable && info.tag);
+  const box = document.getElementById('hm-update');
+  if (box) {
+    box.classList.toggle('hidden', !on);
+    const txt = box.querySelector('.hm-upd-txt');
+    if (txt && on) txt.textContent = `发现新版本 ${info.tag} · 当前 v${info.current || ctx.state.config?.version || ''}`;
+  }
+  const tip = document.getElementById('hm-ver-tip');
+  if (tip) tip.textContent = on ? '有新版本' : '';
+  document.querySelectorAll('.hm-meta-item.hm-ver').forEach((el) => el.classList.toggle('has-upd', on));
+}
+/** 点击首页横幅 / 版本号 / 状态栏胶囊的统一入口 */
+function openUpdateEntry() {
+  const cur = latestRelease;
+  if (cur && cur.updateAvailable) openUpdateDialog(cur);
+  else checkUpdate(true);
+}
+/** 1.11.0：后台服务版本与界面版本不一致（典型场景：旧版进程残留占着端口）时明确提示 */
+let verMismatchWarned = false;
+function checkServerVersion(h) {
+  const want = ctx.state.config?.version || '';
+  if (!h || !h.version || !want || h.version === want || verMismatchWarned) return;
+  verMismatchWarned = true;
+  ctx.toast(`检测到旧版后台服务 v${h.version} 仍在运行（界面 v${want}），请完全退出后重新打开 Box3 Studio`, 'err');
+}
 async function checkUpdate(manual) {
   let info = null;
   try { info = await ctx.api('/api/app/update/check' + (manual ? '?force=1' : '')); } catch { info = null; }
   if (!info || (!info.tag && info.error)) {
-    if (manual) ctx.toast('检查更新失败：' + ((info && info.error) || '无法访问 GitHub Releases'), 'err');
+    if (manual) ctx.toast('检查更新失败：' + ((info && info.error) || '无法访问更新服务'), 'err');
     return;
   }
   latestRelease = info;
@@ -275,9 +302,11 @@ async function checkUpdate(manual) {
       pill.textContent = '新版本 ' + info.tag + ' 可用';
       pill.title = info.canInApp ? '点击立即更新 Box3 Studio' : '点击查看新版本';
     }
+    renderHomeUpdate(info);
     if (manual) openUpdateDialog(info);
   } else {
     if (pill) pill.classList.add('hidden');
+    renderHomeUpdate(info);
     if (manual) ctx.toast(`当前已是最新版本 v${cur}`, 'ok');
   }
 }
@@ -692,7 +721,7 @@ function initStatusExtras() {
   const net = ctx.h('span', { class: 'sb-item sb-net', id: 'sb-net', title: '本地服务状态' }, ctx.h('i', { class: 'net-dot' }), ctx.h('span', null, '服务'));
   const clock = ctx.h('span', { class: 'sb-item mono', id: 'sb-clock' }, fmtClock());
   const update = ctx.h('button', { class: 'sb-update hidden', id: 'sb-update', title: '点击更新 Box3 Studio' });
-  update.onclick = () => { if (latestRelease && latestRelease.updateAvailable) openUpdateDialog(latestRelease); else checkUpdate(true); };
+  update.onclick = () => openUpdateEntry();
 
   sbRight.append(ver, net, update, clock);
   setInterval(() => { clock.textContent = fmtClock(); }, 10000);
@@ -703,6 +732,7 @@ function initStatusExtras() {
       const h = await ctx.api('/api/health');
       net.classList.remove('bad'); net.classList.add('ok');
       net.title = `本地服务正常 · 版本 v${h.version} · 已运行 ${fmtDur(h.uptime)} · 占用 ${h.rssMB} MB`;
+      checkServerVersion(h);
     } catch {
       net.classList.remove('ok'); net.classList.add('bad');
       net.title = '无法连接本地服务';
@@ -819,13 +849,22 @@ export function initStudio(context) {
   // 有任务在跑时离开页面提醒
   window.addEventListener('beforeunload', (e) => { if (ctx.state && ctx.state.job) { e.preventDefault(); e.returnValue = ''; } });
 
-  // 首屏提示 & 更新检查（不阻塞）
+  // 首屏提示 & 更新检查（不阻塞）；窗口重新聚焦 / 回到前台时若超过 20 分钟再静默补查
   setTimeout(() => { if (ctx.state.view === 'home' || !ctx.state.view) showTips(); }, 900);
-  setTimeout(() => { checkUpdate(false).catch(() => {}); }, 2600);
+  let lastAutoUpdateCheck = 0;
+  const autoUpdateCheck = () => {
+    if (Date.now() - lastAutoUpdateCheck < 20 * 60 * 1000) return;
+    lastAutoUpdateCheck = Date.now();
+    checkUpdate(false).catch(() => {});
+  };
+  setTimeout(autoUpdateCheck, 2600);
+  window.addEventListener('focus', autoUpdateCheck);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) autoUpdateCheck(); });
 
   window.__box3Studio = {
     openPalette, closePalette, openShortcuts, setTheme, cycleTheme, setZoom, zoomStep, setDensity, setMotion,
-    checkUpdate, actSystemInfo, actEvents, actStats, actBackups, downloadLog, themes: THEMES,
+    checkUpdate, openUpdateDialog, openUpdateEntry, get latestRelease() { return latestRelease; },
+    actSystemInfo, actEvents, actStats, actBackups, downloadLog, themes: THEMES,
     get prefs() { return { ...prefs }; },
   };
 }

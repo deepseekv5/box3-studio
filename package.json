@@ -1,6 +1,6 @@
 {
   "name": "box3-studio",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "private": true,
   "description": "Box3 Studio — BoxPlay Box3 可视化客户端（方块搭建 / 代码编辑 / Vox 模型编辑 / 预览上传）",
   "type": "module",

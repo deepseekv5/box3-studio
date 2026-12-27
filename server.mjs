@@ -20,7 +20,7 @@ const CONFIG_DIR = path.join(HOME, '.box3-studio');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 const PUBLISH_DIR = path.join(CONFIG_DIR, 'publishes');
 const PUBLISH_FILE = path.join(CONFIG_DIR, 'publishes.json');
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.11.0';
 const REPO_URL = 'https://github.com/deepseekv5/box3-studio';
 const SITE_URL = 'https://deepseekv5.github.io/box3-studio/';
 const DEFAULT_WORKSPACE = process.env.BOX3_STUDIO_WORKSPACE || path.join(HOME, 'Documents', 'Box3Projects');
@@ -1283,34 +1283,73 @@ function cmpVer(a, b) {
   for (let i = 0; i < 3; i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d > 0 ? 1 : -1; }
   return 0;
 }
+/* ---------------- 1.11.0：多源并行更新检测（官网 Pages 清单 / jsDelivr 镜像 / GitHub API / github.com 跳转） ---------------- */
+const UPDATE_REPO = 'deepseekv5/box3-studio';
+const UPDATE_PAGES_JSON = 'https://deepseekv5.github.io/box3-studio/latest.json';
+function normManifest(j) {
+  const v = String((j && (j.version || j.tag)) || '').replace(/^v/, '');
+  if (!/^\d+\.\d+\.\d+/.test(v)) throw new Error('更新清单格式无效');
+  const tag = j.tag || ('v' + v);
+  const base = 'https://github.com/' + UPDATE_REPO + '/releases/download/' + encodeURIComponent(tag) + '/';
+  const list = Array.isArray(j.assets) ? j.assets : [];
+  const names = list.map((a) => (typeof a === 'string' ? a : (a && a.name) || '')).filter(Boolean);
+  if (!names.length) names.push('Box3-Studio-' + v + '-macOS.zip', 'Box3-Studio-' + v + '-Windows-x64.zip');
+  const assets = names.map((n) => {
+    const hit = list.find((a) => a && typeof a === 'object' && a.name === n);
+    return { name: n, browser_download_url: base + n, size: (hit && hit.size) || 0 };
+  });
+  return {
+    tag_name: tag, name: j.name || ('Box3 Studio ' + v), body: j.notes || j.body || '', published_at: j.publishedAt || '',
+    html_url: j.releaseUrl || ('https://github.com/' + UPDATE_REPO + '/releases/tag/' + encodeURIComponent(tag)), assets,
+  };
+}
+async function fetchManifest(url, ms = 4500) {
+  const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'Box3-Studio/' + APP_VERSION }, signal: AbortSignal.timeout(ms), cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return normManifest(await r.json());
+}
+async function fetchUpdateViaApi() {
+  const r = await fetch('https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest', {
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'Box3-Studio/' + APP_VERSION },
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!r.ok) throw new Error('GitHub API HTTP ' + r.status);
+  const rel = await r.json();
+  if (!rel || !rel.tag_name) throw new Error('GitHub API 响应缺少 tag');
+  return rel;
+}
+async function fetchUpdateViaWeb() {
+  const r = await fetch('https://github.com/' + UPDATE_REPO + '/releases/latest', {
+    redirect: 'manual', headers: { 'user-agent': 'Box3-Studio/' + APP_VERSION }, signal: AbortSignal.timeout(5500),
+  });
+  const loc = String(r.headers.get('location') || '');
+  const m = loc.match(/\/releases\/tag\/([^/?#]+)/);
+  if (!m) throw new Error('未解析到最新版本跳转');
+  const tag = decodeURIComponent(m[1]); const v = tag.replace(/^v/, '');
+  const base = 'https://github.com/' + UPDATE_REPO + '/releases/download/' + encodeURIComponent(tag) + '/';
+  const mk = (suffix) => ({ name: 'Box3-Studio-' + v + suffix, browser_download_url: base + 'Box3-Studio-' + v + suffix, size: 0 });
+  return { tag_name: tag, name: '', body: '', published_at: '', html_url: 'https://github.com/' + UPDATE_REPO + '/releases/tag/' + encodeURIComponent(tag), assets: [mk('-macOS.zip'), mk('-Windows-x64.zip')] };
+}
 async function appUpdateCheck(force) {
   const isElectron = !!appCtl();
-  if (!appUpdateCache.data || force || Date.now() - appUpdateCache.at > 15 * 60 * 1000) {
-    let rel = null, error = '';
-    try {
-      const r = await fetch('https://api.github.com/repos/deepseekv5/box3-studio/releases/latest', {
-        headers: { accept: 'application/vnd.github+json', 'user-agent': 'Box3-Studio/' + APP_VERSION },
-        signal: AbortSignal.timeout(12000),
-      });
-      if (r.ok) rel = await r.json(); else error = 'GitHub API HTTP ' + r.status;
-    } catch (e) { error = '无法访问 GitHub Releases（' + ((e && e.message) || e) + '）'; }
-    // GitHub API 限流（403）时的兜底：解析 releases/latest 的重定向拿到 tag，资产名按发布规范推导
-    if (!rel && error) {
-      try {
-        const r2 = await fetch('https://github.com/deepseekv5/box3-studio/releases/latest', {
-          redirect: 'manual', headers: { 'user-agent': 'Box3-Studio/' + APP_VERSION }, signal: AbortSignal.timeout(10000),
-        });
-        const loc = String(r2.headers.get('location') || '');
-        const m = loc.match(/\/releases\/tag\/([^/?#]+)/);
-        if (m) {
-          const tag = decodeURIComponent(m[1]); const v = tag.replace(/^v/, '');
-          const base = 'https://github.com/deepseekv5/box3-studio/releases/download/' + encodeURIComponent(tag) + '/';
-          const mk = (suffix) => ({ name: 'Box3-Studio-' + v + suffix, url: base + 'Box3-Studio-' + v + suffix, size: 0 });
-          rel = { tag_name: tag, html_url: 'https://github.com/deepseekv5/box3-studio/releases/tag/' + encodeURIComponent(tag), name: '', body: '', assets: [mk('-macOS.zip'), mk('-Windows-x64.zip')] };
-          error = '';
-        }
-      } catch { /* ignore */ }
-    }
+  const cached = appUpdateCache.data;
+  const maxAge = cached && cached.tag ? 15 * 60 * 1000 : 30 * 1000;
+  if (!cached || force || Date.now() - appUpdateCache.at > maxAge) {
+    // 四路并发，谁先成功用谁：官网 Pages 清单最快且国内可达；GitHub API 常被限流，仅作后手
+    const errs = [];
+    const tasks = [
+      ['pages', () => fetchManifest(UPDATE_PAGES_JSON + '?t=' + Date.now(), 4500)],
+      ['jsdelivr', () => fetchManifest('https://cdn.jsdelivr.net/gh/' + UPDATE_REPO + '@main/docs/latest.json', 4500)],
+      ['fastly', () => fetchManifest('https://fastly.jsdelivr.net/gh/' + UPDATE_REPO + '@main/docs/latest.json', 4500)],
+      ['api', fetchUpdateViaApi],
+      ['web', fetchUpdateViaWeb],
+    ];
+    let rel = null, source = '';
+    await Promise.any(tasks.map(([name, fn]) => Promise.resolve().then(fn).then((r) => {
+      if (!r || !r.tag_name) throw new Error('响应缺少版本号');
+      if (!rel) { rel = r; source = name; }
+      return r;
+    }).catch((e) => { errs.push(name + ': ' + ((e && e.message) || e)); throw e; }))).catch(() => {});
     let data;
     if (rel && rel.tag_name) {
       const assets = Array.isArray(rel.assets) ? rel.assets : [];
@@ -1321,13 +1360,13 @@ async function appUpdateCheck(force) {
         current: APP_VERSION, tag, latest: v, updateAvailable: cmpVer(v, APP_VERSION) > 0,
         name: rel.name || '', notes: String(rel.body || '').slice(0, 8000), publishedAt: rel.published_at || '',
         releaseUrl: rel.html_url || '', platform: process.platform === 'win32' ? 'windows' : 'macos',
-        isElectron, canInApp: isElectron,
+        isElectron, canInApp: isElectron, source,
         assets: { macos: pick('-macOS.zip'), windows: pick('-Windows-x64.zip') },
         asset: pick(process.platform === 'win32' ? '-Windows-x64.zip' : '-macOS.zip'),
         error: '', checkedAt: Date.now(),
       };
     } else {
-      data = { current: APP_VERSION, isElectron, canInApp: isElectron, updateAvailable: false, error: error || '没有找到 Release', checkedAt: Date.now() };
+      data = { current: APP_VERSION, isElectron, canInApp: isElectron, updateAvailable: false, tag: '', error: errs.slice(0, 3).join('；') || '没有找到 Release', checkedAt: Date.now() };
     }
     appUpdateCache = { at: Date.now(), data };
   }
@@ -3148,3 +3187,9 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`[Box3 Studio] workspace: ${loadConfig().workspace}`);
   console.log(`[Box3 Studio] boxplay: ${findBoxplay().embedded ? '内嵌 ' + BUNDLED_BOXPLAY : findBoxplay().cmd}`);
 });
+
+/* 1.11.0：父进程（Electron 主进程）异常退出后自动收尾，避免旧版后台服务成为孤儿进程长期占用端口 */
+if (process.env.BOX3_PARENT_PID) {
+  const ppid = Number(process.env.BOX3_PARENT_PID) || 0;
+  if (ppid > 0) setInterval(() => { try { process.kill(ppid, 0); } catch { process.exit(0); } }, 2000);
+}

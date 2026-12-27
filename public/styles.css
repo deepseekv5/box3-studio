@@ -1780,3 +1780,23 @@ button { transition: background-color .12s ease, border-color .12s ease, color .
 .upd-restart i { font-style: normal; font-size: 12px; color: var(--text-2); }
 .upd-spin { width: 22px; height: 22px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); animation: upd-spin .8s linear infinite; }
 @keyframes upd-spin { to { transform: rotate(360deg); } }
+
+/* -------- 1.11.0：首页更新横幅 & 可点击版本号（首页即可感知并一键更新） -------- */
+.hm-update {
+  display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 9px 10px 9px 14px;
+  border: 1px solid var(--accent-line); border-radius: 10px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 14%, transparent), color-mix(in srgb, var(--accent) 3%, transparent) 62%, transparent);
+  font-size: 12.5px; color: var(--text-1);
+}
+.hm-update.hidden { display: none; }
+.hm-upd-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); flex: none; animation: netPulse 1.8s ease-in-out infinite; }
+.hm-upd-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.hm-upd-btn { height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: var(--accent); color: #14100a; font-weight: 600; font-size: 12px; cursor: pointer; }
+.hm-upd-btn:hover { filter: brightness(1.08); }
+.hm-upd-later { height: 26px; padding: 0 8px; border: 0; background: none; color: var(--text-3); font-size: 12px; cursor: pointer; }
+.hm-upd-later:hover { color: var(--text-1); }
+button.hm-ver { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 0; }
+button.hm-ver:hover b { color: var(--accent-hi); }
+button.hm-ver.has-upd b { color: var(--accent-hi); }
+.hm-ver-tip { color: var(--accent-hi); font-size: 11px; margin-left: 4px; }
+.hm-ver-tip:empty { display: none; }

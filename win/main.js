@@ -7,7 +7,7 @@ const os = require('os');
 const net = require('net');
 const http = require('http');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const RES_DIR = path.join(__dirname, 'resources');
 const IS_MAC = process.platform === 'darwin';
@@ -59,6 +59,10 @@ function relaunchForUpdate(zipPath, version) {
       'PID=' + process.pid,
       'i=0; while kill -0 $PID 2>/dev/null && [ $i -lt 160 ]; do sleep 0.5; i=$((i+1)); done',
       'sleep 0.5',
+      // 1.11.0：替换前彻底结束旧版主进程与残留后台服务，避免旧实例继续占用端口 / 抢占单实例锁
+      'pkill -f "$APP/Contents/Resources/app/resources/server.mjs" 2>/dev/null || true',
+      'pkill -f "$APP/Contents/MacOS/Box3 Studio" 2>/dev/null || true',
+      'sleep 0.5',
       'TMP="$(mktemp -d /tmp/b3upd.XXXXXX)"',
       'ditto -x -k "$ZIP" "$TMP"',
       'NEW="$(/usr/bin/find "$TMP" -maxdepth 3 -name "*.app" -type d -print -quit)"',
@@ -69,7 +73,7 @@ function relaunchForUpdate(zipPath, version) {
       'if ditto "$NEW" "$NEW2" && mv "$APP" "$OLD" && mv "$NEW2" "$APP"; then',
       '  rm -rf "$OLD" "$TMP"',
       '  xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true',
-      '  /usr/bin/open "$APP"',
+      '  /usr/bin/open -n "$APP"',
       '  exit 0',
       'fi',
       'if [ -d "$OLD" ] && [ ! -d "$APP" ]; then mv "$OLD" "$APP" || true; fi',
@@ -92,6 +96,10 @@ function relaunchForUpdate(zipPath, version) {
     '$exe = ' + psq(exe),
     '$me = ' + process.pid,
     'for ($i = 0; $i -lt 120; $i++) { if (-not (Get-Process -Id $me -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 300 }',
+    'Start-Sleep -Milliseconds 500',
+    // 1.11.0：结束残留的旧版后台服务与旧主进程，避免旧实例占用端口
+    'Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like ("*" + $dst + "*server.mjs*") } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {} }',
+    'Get-Process -Name "Box3 Studio" -ErrorAction SilentlyContinue | ForEach-Object { try { if ($_.Path -and $_.Path.StartsWith($dst, [System.StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } } catch {} }',
     'Start-Sleep -Milliseconds 500',
     '$tmp = Join-Path $env:TEMP ("b3upd_" + [guid]::NewGuid().ToString("N").Substring(0,8))',
     'Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force',
@@ -133,7 +141,7 @@ async function pickPort() {
 
 function startServer(port) {
   const env = {
-    ...process.env, ELECTRON_RUN_AS_NODE: '1', BOX3_STUDIO_PORT: String(port),
+    ...process.env, ELECTRON_RUN_AS_NODE: '1', BOX3_STUDIO_PORT: String(port), BOX3_PARENT_PID: String(process.pid),
     ...(ctlPort ? { BOX3_APP_CTL: JSON.stringify({ port: ctlPort, token: CTL_TOKEN }) } : {}),
   };
   let stdio = 'ignore';
@@ -161,6 +169,41 @@ async function waitServer(port, ms = 20000) {
     await new Promise((r) => setTimeout(r, 180));
   }
   return false;
+}
+
+/** 1.11.0：启动时清理同安装目录残留的旧版后台服务（异常退出 / 旧版升级遗留），避免旧代码占着默认端口导致新版被挤到别的端口 */
+function killStaleServers() {
+  if (!app.isPackaged) return 0;
+  const needle = path.join(RES_DIR, 'server.mjs');
+  const victims = [];
+  try {
+    if (process.platform === 'win32') {
+      const psq2 = "'" + String(RES_DIR).replace(/'/g, "''") + "'";
+      const ps = `$dst = ${psq2}; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like ('*' + $dst + '*server.mjs*') -and $_.ProcessId -ne ${process.pid} } | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {} }`;
+      spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps], { timeout: 6000, windowsHide: true });
+      return 0;
+    }
+    const out = (spawnSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', timeout: 4000 }).stdout || '');
+    for (const line of out.split('\n')) {
+      const m = line.trim().match(/^(\d+)\s+(.*)$/);
+      if (!m) continue;
+      const pid = Number(m[1]);
+      if (!pid || pid === process.pid) continue;
+      if (m[2].includes(needle)) victims.push(pid);
+    }
+    for (const pid of victims) { try { process.kill(pid, 'SIGTERM'); } catch { /* ignore */ } }
+    if (victims.length) {
+      const end = Date.now() + 900;
+      while (Date.now() < end) {
+        let alive = false;
+        try { process.kill(victims[0], 0); alive = true; } catch { alive = false; }
+        if (!alive) break;
+        spawnSync('sleep', ['0.1']);
+      }
+      for (const pid of victims) { try { process.kill(pid, 'SIGKILL'); } catch { /* ignore */ } }
+    }
+  } catch { /* 清理失败不阻断启动 */ }
+  return victims.length;
 }
 
 // 1.10.0：所有外部链接（含 BoxPlay 登授权页 / 发布确认页）统一用系统默认浏览器打开（macOS 上即用户默认的 Chrome）
@@ -239,6 +282,8 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     setupMenu();
     await startCtlServer();
+    // 1.11.0：先清理残留旧版后台服务，再进入窗口创建（保证新实例拿到默认端口 43610）
+    try { if (killStaleServers()) await new Promise((r) => setTimeout(r, 250)); } catch { /* ignore */ }
     createWindow();
   });
   app.on('activate', () => {

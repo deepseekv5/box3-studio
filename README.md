@@ -4,7 +4,7 @@
 [![release](https://img.shields.io/github/v/release/deepseekv5/box3-studio?label=release)](https://github.com/deepseekv5/box3-studio/releases)
 [![pages](https://img.shields.io/badge/site-deepseekv5.github.io%2Fbox3--studio-8b95ff)](https://deepseekv5.github.io/box3-studio/)
 
-> **v1.10.0 · .boxproject 全量解析 + 默认浏览器授权**：Box3 导入工程的音乐 / 界面 / 天气 / 模型 / 音效 / 脚本全部解析并在对应页签显示，天气修改写回地图 config.json + presentation.json；BoxPlay 登录授权与发布确认统一用系统默认浏览器（Chrome）打开；桌面端应用内更新 —— 详见 [CHANGELOG.md](CHANGELOG.md)
+> **v1.11.0 · 应用内更新重做 + 残留旧进程清理**：首页更新横幅 + 可点击版本号；四路并发检测（官网 latest.json / jsDelivr / GitHub API / 网页跳转）；启动自动清理残留旧版后台服务，安装前彻底结束旧实例，不再被旧进程占端口；保留 .boxproject 全量解析与默认浏览器授权 —— 详见 [CHANGELOG.md](CHANGELOG.md)
 
 一个把 BoxPlay / Box3 工作流搬进桌面的 macOS 客户端（`Box3 Studio.app`）：
 不用再敲终端，界面里直接 **建 Box3 项目 → 用全部官方方块搭场景 → 写代码 → 做 Vox 体素模型 → 构建 / 本地预览 / 上传**。

@@ -72,6 +72,20 @@ for (const f of [`Box3-Studio-${version}-macOS.zip`, `Box3-Studio-${version}-Win
 }
 ok(docsSite.includes(`v${version}`), `官网未出现版本号 v${version}`);
 
+/* 5b. 1.11.0：多源更新检测清单 docs/latest.json 必须与 package.json 版本一致 */
+try {
+  const latest = JSON.parse(read('docs/latest.json'));
+  ok(latest.version === version, `docs/latest.json version=${latest.version} 与 ${version} 不一致`);
+  ok(latest.tag === `v${version}`, `docs/latest.json tag=${latest.tag} 应为 v${version}`);
+  const names = (latest.assets || []).map((a) => (typeof a === 'string' ? a : a && a.name));
+  ok(names.includes(`Box3-Studio-${version}-macOS.zip`), `docs/latest.json 缺少 macOS 安装包 Box3-Studio-${version}-macOS.zip`);
+  ok(names.includes(`Box3-Studio-${version}-Windows-x64.zip`), `docs/latest.json 缺少 Windows 安装包 Box3-Studio-${version}-Windows-x64.zip`);
+  ok(String(latest.releaseUrl || '').includes(`/releases/tag/v${version}`), `docs/latest.json releaseUrl 未指向 v${version}`);
+  ok(String(latest.notes || '').trim().length > 20, 'docs/latest.json 缺少更新说明 notes');
+} catch (e) {
+  ok(false, `docs/latest.json 读取或解析失败：${e.message}`);
+}
+
 /* 6. 前端引用检查：studio.js 的图标名必须存在于 index.html sprite 中 */
 const html = read('public/index.html');
 const sprite = new Set([...html.matchAll(/symbol id="i-([a-z0-9-]+)"/g)].map((m) => m[1]));
